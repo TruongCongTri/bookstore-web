@@ -1,0 +1,537 @@
+# San Hô Books — web
+
+A new storefront for [San Hô Books](https://sanhobooks.com). The home page borrows the interaction
+model of an immersive 3D bookshelf: a scroll-driven tour of new releases, then the whole catalogue
+standing on a WebGL shelf. The books, prices, covers, sample pages and blog posts come live from
+the existing San Hô WooCommerce store.
+
+```bash
+npm install
+npm run dev     # http://localhost:3000
+npm run build   # prerenders the home page; data revalidates hourly
+```
+
+## Stack
+
+- **Next.js 16.5** (App Router, Cache Components). Data is fetched in Server Components with
+  `"use cache"` + `cacheLife("hours")`, so `/` is prerendered as static and refreshed in the background.
+- **Three.js** — books, spines, shadows (`components/three`), loaded as a separate chunk after hydration.
+- **GSAP** (ScrollTrigger, SplitText) — shelf/selection tweens, text reveals.
+- **Lenis** — smooth scrolling, driven by GSAP's ticker so scroll, ScrollTrigger and WebGL stay in sync.
+- **Tailwind CSS 4**. Fonts: Noto Serif Display (condensed via its `wdth` axis; self-hosted, cut to Latin and
+  Vietnamese, `app/fonts/`, SIL OFL), Geist, Geist Mono — all with Vietnamese coverage.
+
+## Design concept: the reef
+
+*San hô* is Vietnamese for coral: tiny animals that live together and build, a little at a time, a reef that
+the sea's life comes home to. The San Hô mark printed on the books' endpapers is a branch of coral. The home page
+reads as a dive down that reef, and it ends on the endpaper.
+
+- **Colours** (`app/globals.css`):
+  - **The surface.** The tour, the shelf and the catalogue are sand (`--surface` #eee6dc) with deep-sea ink
+    (#13262f).
+  - **Below it.** The reviews are the deep sea (`--night` #0f2b36).
+  - **Coral marks what you act on** (`--coral` #e8674b): the price pill, the cart count, text selection and
+    focus rings.
+  - **The end.** The footer is the endpaper: coral paper with the mark printed in pale coral.
+  - **Tối** is the sea at night (#0c1b22), with shell-coloured ink and a brighter coral. Its endpaper is the
+    deep sea, with the mark in a dimmed coral so the type over it still reads.
+  - **Màu sách:** the book's colour takes the coral's place, and the footer becomes that book's endpaper (`endpaperOf` in
+    `lib/palette.ts`):
+    - the paper in the book's colour;
+    - the ink that reads best on it;
+    - the mark as a tint that leans away from the ink.
+- **The mark.** One geometry (`lib/coralMark.ts`) draws both the 3D endpapers (`canvasTextures.ts`) and the
+  page's marks (`components/home/CoralMark.tsx`, an SVG in `currentColor`).
+  - **Growing.** It draws itself stroke by stroke from the centre out, then its polyps (the dots) open.
+  - **Swaying.** Large marks rock slowly, as in a current. Sway is off for reduced motion and on low-power
+    devices.
+  - **Where it appears:**
+    - In the nav, before the wordmark. It turns an eighth on hover.
+    - In the middle of the stage while the 3D shelf loads, over "Đang bày sách lên kệ". It is drawn from the
+      server's HTML, so it shows before any script runs.
+    - Behind the shelf row, as a reef that grows again each time the shelf comes (`StageCoral.tsx`).
+    - Off the catalogue's top-right corner, and faintly off the reviews' lower left.
+    - In the footer, at full strength and running off the corner, as on the endpaper.
+- **The footer** opens on the name, defined like a dictionary entry:
+  - "San hô:" is set like the other sections' titles;
+  - the gloss "[ DANH TỪ · TIẾNG ANH: CORAL ]" follows;
+  - then what the name means for the shop.
+
+  The nav takes the endpaper's colours while it is over the footer. On the coral paper the accent is the
+  ink, so links there underline on hover instead of changing colour.
+- **Contrast.**
+  - The endpaper's ink (#0d1c23) is 5.4:1 on the coral and 11.6:1 over the pale mark.
+  - The night mark (#985447) keeps the shell-coloured type over it above 4.5:1.
+  - Small type on the endpaper keeps the full ink, with no softer grey, so it reads where it crosses the mark.
+  - Coral on sand is 2.6:1, so coral never carries small text there. Text on a coral fill is deep-sea ink
+    (`--on-coral`).
+- **Icons.**
+  - `app/icon.svg` is the mark in coral on the deep sea, simplified for small sizes.
+  - `app/favicon.ico` (16, 32 and 48 px) and `app/apple-icon.png` (180 px) are rendered from it.
+  - The 3D shadows are the deep sea's near-black, which is darker than every theme's page.
+
+## Performance
+
+The page has to run smoothly on a strong laptop and on a weak, slow phone. What it costs, and what adapts:
+
+- **Quality tiers** (`components/three/quality.ts`). The 3D scene guesses the device's tier from what the
+  browser says (memory, cores, a phone's small dense screen, data saver), then refines it by the GPU's name once
+  its context exists (integrated graphics of a few years ago, entry-level phone GPUs and software renderers come
+  down; Apple, NVIDIA, Radeon, Iris Xe, recent Adreno/Mali go up). Per tier: pixel ratio cap (2 / 1.5 / 1, 1.25
+  on a low-end phone), anti-aliasing (off on low), shadow map (2048 / 1024 / 1024) and its filter taps (16 / 12 /
+  8), anisotropy, and texture sizes (spines 1024 / 768 / 512 px tall, covers, sharp covers kept, typeset backs,
+  reader pages). `?quality=low|mid|high` forces one. The tier is also set on `<html data-perf>`: weak devices
+  get no backdrop blurs over the canvas and no filters on the big artwork, which the compositor would redo every
+  frame.
+- **Resolution governor** (`BookScene.govern`). While the scene animates, the gaps between frames say whether
+  the device keeps up. Under ~48 fps it draws a fifth fewer pixels a side; if frames got no quicker (a display
+  capped at 30 fps, a busy CPU) the step is undone and it stops trying. Keeping up for a while, it tries a little
+  sharper again, never back to a ratio that proved too much.
+- **Drawing only when something moves.** A still shelf costs nothing; the canvas isn't drawn once the stage has
+  scrolled away.
+- **Draw calls.** A board's four edges are one draw (not four), the page block drops its never-seen spine face
+  and its endpapers aren't drawn while the book is shut, and closed books cast their shadows as plain boxes all
+  in one instanced draw (a book's own parts cast only while it is open or its boards swing). The full shelf went
+  from ~1140 draws a frame to ~295.
+- **Shadows on the backdrop.** The soft filter first takes five samples (the middle and four round the rim);
+  where they agree — wholly lit, as most of the backdrop is, or wholly in shadow — that's the answer, and the
+  full filter runs only in the penumbrae.
+- **Texture memory.** Only what is seen is made: the back cover once a book might be turned round (featured,
+  near the selection, in hand, spun into the cart), the board insides and printed endpaper when it is first
+  read. On a weak device only the tour's current book and its neighbours keep sharp covers. All 66 books' textures
+  went from ~400 MB of GPU memory (plus ~300 MB of canvases) to ~80 MB on a strong device and ~40 MB on a weak one.
+- **Downloads.** The scene's images (covers, backs, sample pages) go through Next's image optimizer: resized to
+  what each texture needs and re-encoded as WebP (a store PNG mockup of 0.8–5.5 MB comes down to tens of KB), and
+  decoded off the main thread. The display font is self-hosted and cut to the glyphs, weights and widths the site
+  uses. A first visit to the home page went from ~13.6 MB to ~2 MB (images 12.1 → 1.2 MB, fonts 1.0 → 0.33 MB).
+- **Robustness.** A WebGL context lost to memory pressure (phones, backgrounded tabs) comes back on its own and
+  the scene redraws.
+
+## Where things live
+
+| Path | What |
+| --- | --- |
+| `app/(store)/layout.tsx` | The persistent shop experience (3D scene, tour, shelf, book pages). It stays mounted while the URL moves between `/` and `/book/[slug]`, so page changes animate instead of reloading. |
+| `app/(store)/book/[slug]/page.tsx` | Book URLs: prerendered for every book (`generateStaticParams`), title/description/cover metadata, old store slugs redirected, 404 for unknown slugs. |
+| `components/home/Catalog.tsx`, `lib/catalogFilter.ts` | "Tìm sách": the shelf's search, filters and sorting, kept in the URL (see "Tìm sách" below). |
+| `app/(legal)/*`, `lib/legal.ts` | The policy pages (`/dieu-khoan`, `/bao-mat`, `/doi-tra`, `/van-chuyen`), see "Policies" below. |
+| `components/three/pageReader.ts`, `readerPages.ts`, `lib/bookSound.ts`, `lib/paperSound.ts`, `lib/readingProgress.ts`, `components/home/ReaderBar.tsx` | Đọc thử: the 3D reader (pages, turning leaf), the pages (scans or typeset), the sounds (the paper's made sample by sample), where each book was left, the bar (see "Đọc thử" below). |
+| `components/three/quality.ts`, `app/fonts/` | Performance: the device's quality tier for the 3D scene; the self-hosted, subsetted display font (see "Performance" above). |
+| `components/home/CartView.tsx` | The cart page's column and card (`/cart`); the 3D pile is drawn by `BookScene` (see "Cart" below). `lib/cart.ts` turns the cart (one id per copy) into lines. |
+| `components/home/DetailStream.tsx` | Every book's detail page, one after another in shelf order (see "Book pages" below). |
+| `lib/sanho/catalog.ts` | Cached fetches from the Store API (`/wp-json/wc/store/v1/products`) and WP posts; picks featured books. |
+| `lib/sanho/links.ts` | Podcasts, recordings and events about a book that the site's posts don't cover, keyed by product id. See "Book links" below. |
+| `lib/sanho/designs.ts` | Each book's printed design (case, endpapers, page edges, artwork, theme colour, backdrop), keyed by product id. See "Book designs" below. |
+| `lib/sanho/normalize.ts` | Turns hand-written product copy ("Tác giả: …", "Khổ: 14,5 x 20,5 cm") into `Book` objects: title, author, size, pages → 3D dimensions, cover vs. gallery images, and the book page's sections ("Giới thiệu nội dung", "Sách phù hợp với ai?", "Trích …", "Về tác giả", print facts). |
+| `components/home/Stage.tsx` | The scroll stage: featured artwork panels, sticky canvas + title strip, scroll glide between sections, selection (click, queued arrow/wheel steps, drag with fling), intro and autoplay. |
+| `components/home/TitleMarquee.tsx` | The title strip. Snaps to the active book and glides there; the active title crossfades from italic to upright. |
+| `components/three/BookScene.ts` | The WebGL scene: the featured tour, the hand-off and the shelf row (see Motion below). |
+| `lib/shelf.ts` | Left-to-right order of the shelf, arranged so the tour's last book starts in the middle. |
+| `components/three/imageTools.ts` | Loads covers (sanhobooks.com sends `Access-Control-Allow-Origin: *`), trims mockup/letterbox borders, samples spine colours. |
+| `components/three/canvasTextures.ts` | Generated spines (author, title, coral mark), page edges, endpapers (the San Hô mark), and typeset back covers (blurb, publisher, price, EAN-13 barcode from the ISBN). |
+| `components/home/*` | Nav (section label, cart, Sáng / Màu sách / Tối themes), custom cursor and scrollbar, marquee, bottom bar, "Đọc thử" sample-pages sheet, "Điểm sách" reviews carousel, footer. |
+| `lib/copy.ts` | All UI copy (Vietnamese) and footer links. |
+| `lib/palette.ts` | Page colours for the "Màu sách" theme, derived from a book's colour (and its endpaper, for the footer). |
+| `lib/coralMark.ts`, `components/home/CoralMark.tsx`, `components/home/StageCoral.tsx` | The San Hô coral mark: its geometry (shared with the 3D endpapers), the SVG that grows and sways, the shelf's reef and the loading mark (see "Design concept" above). |
+
+## Motion
+
+- **Featured tour.** The three highlighted books (a work of fiction, of non-fiction and a children's book; see
+  "Curation" below). Each book travels with its artwork panel. All books share one resting pose; on the way in a
+  book lies on its side with the spine up, on the way out it tips over the other way. The turn follows the
+  scroll (10%→80% of a section coming in, to 120% going out) with a short lag that fast scrolling shortens.
+  When scrolling stops between two books, the page glides to the nearer one (biased towards the scroll direction).
+- **Title strip.** Not scrubbed: it switches to the active title and glides there (0.5 s, ease-in-out) while the
+  title swaps its italic for the upright cut with a skewed crossfade and its neighbours shift to make room.
+- **Hand-off.** The last featured book (the seed: the children's book as shipped) carries the tour into the shelf.
+  The animation plays on its own clock, about 1.7 s in and 1.4 s out, however fast the page is scrolled. It
+  starts as soon as the page is heading that way: down past the point where the scroll would glide on to the
+  shelf, or back up past the point where it would glide back. If the scroll turns round mid-way, so does the
+  animation. Each part eases in and out:
+  - *In:* the seed drops from the tour, turns spine-out and settles into its place in the row. The rest of the
+    catalogue rises in a wave outwards from the selected book. The row steps forward and the selected book
+    turns cover-out.
+  - *Out:* first the selected book turns back in where it stands. The row steps back and sinks in a wave
+    towards the middle, and the seed lifts out of its place and floats back to the tour.
+  - *A chosen book far along the row* (the seed's place near or past the edge of the screen): the seed goes in
+    and comes out in the middle instead. Coming in, it seats in the middle of the rising row, then the row
+    glides on to the chosen book, which turns out. Leaving, the chosen book turns in, the row glides back until
+    the seed is in the middle, and only then does it lift out. The hand-off waits, row up, while the row glides
+    (0.6–1.3 s, by distance). The title strip and the page's colours follow the book in the middle as it
+    glides. A nearby choice skips the glide: the seed goes straight to or from its own place.
+- **The shelf keeps its selection.** Scroll up to the tour and back down, open a book's page and come back, or
+  reload the page in the same tab: the book last chosen on the shelf comes out again. It is kept in
+  `sessionStorage`, so a new tab starts on the seed.
+- **Shelf.** Every book has its own turn (0 = spine out, 1 = cover out); only the selected book's target is 1.
+  The total is held at one book's worth, so as the new book turns out the old one turns in at the same rate,
+  the row keeps its length, and the books in between only slide while the row glides over (no book in between
+  opens). Arrow keys and horizontal wheel queue up to three steps, at most one every 150 ms.
+- **Shelf arrival.** The row assembles standing a little further back, then steps forward as the book turns
+  out; the first time it settles it nudges once towards the next book, to show it can be pulled. The row
+  always brings the selected book to the middle, so there is open space before the first book and after the
+  last one, and neither is ever cut off by the edge of the screen.
+- **Pointer.** Books lean towards the mouse (about 9° of turn on the tour, a quarter of that on the shelf). A
+  hovered spine eases forward with a slight overshoot; over the cover-out book two pills appear ("Chi tiết",
+  "Đọc thử"). Spines show a grab cursor.
+- **Drag.** The row follows the pointer, at least 56 px per book so thin picture books don't fly past; the
+  book reaching the middle turns out as it arrives. On release a flick carries up to three books, and a pull of
+  a quarter of the way to the next book is enough to move to it.
+- **Hardcover model.** Every book is built as a hardcover: two boards and a rounded spine in the cover's own
+  colour, a page block set inside them with the boards overhanging by 2.8 mm, and both boards hinged at the
+  spine. Books thinner than 1 cm are drawn at 1 cm (the minimum for a cased book).
+- **Endpapers and back covers.** Endpapers follow San Hô's printed sheet: paper in the book's colour (from its
+  design entry, else what fills most of its cover). Inside the boards it is plain; the free leaf on the paper side (the first and last
+  page) carries the San Hô mark, large, in the lower corner by the fore-edge and running off the edges, in a
+  warm cream (a deeper tone of the paper on pale books). The mark is drawn as vector strokes, mirrored on the
+  last leaf so it sits by the fore-edge at both ends. The back board shows the real back cover where
+  sanhobooks.com has a photo of it ("bìa sau" in the gallery); otherwise a back cover is typeset from the
+  store's data: title, blurb, author, publisher, cover price and, when the ISBN is a 13-digit one, its EAN-13
+  barcode.
+- **Boards follow the turn.** Whenever a book turns about its spine, the board on the leading side lifts away
+  from the pages in proportion to how fast it turns, and settles back when the turn stops: turning one way
+  opens the front board, turning the other way opens the back board (which swings a little more). This holds
+  for spinning the featured book, the pointer lean, and books turning in and out on the shelf.
+- **Turning the featured book.** Drag the book on the tour: sideways spins it, up/down tips it (mouse only,
+  up to about 40°). Let go and it keeps turning, slowing down; two seconds later it tips upright again, and
+  scrolling away turns it back to face front.
+- **Shadows.** One soft key light casts onto a backdrop behind the books (soft PCF, up to 16 taps, instead of
+  three's 5; see Performance). On the tour it comes from the upper left; on the shelf it moves almost frontal, above and left, so each
+  book drops its own shadow just below and to its right. A hovered or selected book comes forward, so its
+  shadow slides further and grows. Only the book in front casts on the tour.
+- **Themes.** Sáng (sand and sea), Màu sách (book colour) and Tối (the sea at night), cycled from the nav (see
+  "Design concept" above). In Màu sách the page
+  takes the colours of the book it is about: a pale tint with dark ink for light covers, a deep shade with
+  light ink for dark ones, easing over 0.9 s as the tour or the shelf moves to another book. The choice is
+  saved and applied before first paint.
+- **Book pages (Stripe Press's book page).** `/book/<slug>` is a stream of every book's page in shelf order.
+  The slug is the title alone (`/book/thu-quan-anh-trang`); of two books with one title, the newer adds the
+  note in its product name (`thi-lo-chinh-danh-bia-deo`). The store's own product slugs redirect (308) to it.
+  Each reads as a sticky artwork panel on the left (the 3D book stands on it) beside the copy on the right:
+  "Tác phẩm + tác giả" (title, subtitle, "+ author +", translator), "Giới thiệu", the editions (below; then the
+  store page and "+ Đọc thử +"), highlights, "Về tác giả" (the bio, then rows for the talks San Hô hosted,
+  podcasts and articles about the book — see "Book links" below), "Sách dành cho"; then full
+  width the quotations ("Trích dẫn") and "Thông tin xuất bản" (size, pages, weight, ISBN, year; binding and
+  paper; author, translator, publisher, language, genre; gift) beside the store's photos of the book. The artwork panel's
+  caption (`[ 38/62 · Khu Vườn Trên Mây ]`) is white over dark artwork and ink over light (the picture behind it
+  is sampled when it loads). From one book's page to the next, the page's colours and the title strip are
+  scrubbed by the scroll across the boundary (half before the line, half after), so they move together and can
+  be held or turned back; clicking another title glides straight from this book's colours to that one's. In the
+  cart, a book's row shows a quantity menu (`components/home/QtyMenu.tsx`, also in the cart page): the list
+  takes the colours of where it opens (the dark row, the page), made solid even over a see-through tint (a line
+  under the pointer) and a touch towards the ink, so it stands clear of what's under it. The bottom bar's
+  "Đọc thử [+]" opens the book
+  where it is while you are at its introduction; read past it (halfway, or the panel mostly gone), it asks:
+  back up to "Giới thiệu" and open it there, or open it in the middle of the screen over a backdrop. The page
+  takes the book's colours (in Tối, a dark page in the book's hue), and the title strip narrows to the artwork
+  column with "← [Esc] về trang chủ / về tủ sách" over the copy.
+  - *Opening from the tour* (click the book, or "Chi tiết"): the artwork panel's right edge sweeps left to the
+    artwork column (0.64 s, ease-in-out) carrying the book with it, while the copy slides in from 5vw (0.6 s,
+    `cubic-bezier(0.16, 1, 0.3, 1)`) and its parts fade in one by one (220 ms each, 45 ms apart).
+  - *Opening from the shelf* (click the cover-out book, its "Chi tiết" pill, or Enter): the rest of the row
+    sinks away, the artwork opens out of a horizontal slit and the book flies from its seat onto it (0.95 s).
+  - *Opening from a link or a typed URL*: the page is already there and the book rises onto its panel.
+  - *Reading*: as the copy beside it is read, the book turns from its resting pose to face the reader; when
+    its panel scrolls away it tips over and leaves upwards. The next book's page slides up as a new sheet in
+    its own colour, its book tumbling in on its panel; once it passes the middle of the screen the page
+    colour, title strip, URL (replaced, not pushed) and tab title follow. ←/→ glide to the previous/next
+    book. The book on its panel can be turned by dragging.
+  - *Prices* (`components/home/Price.tsx`), on the home page and book pages alike, are set to be seen: the
+    amount large and bold, the đ a size smaller, and a struck-out regular price before it, small and faint,
+    when the book is on sale. In the bottom bar the price is a solid pill in the page's colours turned round
+    (ink ground, paper figures), so it reads over the 3D books. In a book's edition rows it is 22 px.
+  - *Editions* (Stripe Press's format rows): Bìa cứng — the edition San Hô sells — with its price, then Bìa
+    mềm, Sách điện tử and Sách nói listed as "Chưa phát hành". Rows are divided by dotted rules; each row's
+    suffix ("— thêm vào giỏ") types itself in (12 steps over 700 ms) once the row is 60% in view, rows 120 ms
+    apart, and types again when the pointer comes onto it. Adding to the cart inverts the row into "Bìa cứng
+    trong giỏ: [quantity]" with a remove button (its label fades in on hover).
+  - *Editions on the 3D book*: pointing at (or focusing) a row shows that edition on the book: Bìa mềm turns
+    the hardcover into a paperback (card covers flush with the pages, flat spine) with a seam of light
+    running up the cover; Sách điện tử makes it a hologram (scanlines, a wave-shifted and chromatically split
+    cover that follows the mouse, coarse grain, a breathing glow, a blue tint; 50 ms delay, fades in and out
+    at 6/s); Sách nói shows only sound waves (no hologram static): rings from the cover's top-right corner that
+    push the front board out like a speaker cone (about 1% of the book's height; the hinge stays put) and
+    tilt the light across each crest (in at 20/s, out at 10/s). The canvas thins to 90% while an e-book or
+    audiobook shows.
+  - *Photos* (Stripe Press's production gallery): a 3:4 photo with numbered thumbnails underneath (others at
+    55%). Swipe or drag across the photo, scroll sideways, or use ←/→ on it to step through: the next photo
+    wipes in from the side it comes from, settling from 108% to full size, while the previous one drifts 4%
+    the other way. The cursor says "Kéo" over it.
+  - *Leaving* (Esc, the back link, browser back): the copy fades and the book flies up; then on the tour the
+    artwork opens out of a slit and the book drops in from above, or on the shelf the row rises back with the
+    book cover-out. A featured book reached from the tour or a link goes back to the tour, any other to the
+    shelf.
+- **Đọc thử (Stripe Press's look-inside).** Every book can be opened and read: on its detail page (click the
+  book — "+ Mở sách +" rides by the pointer while it is on it — or the "+ Mở sách +" button by the editions),
+  and on the home page (the cover-out book's pills "+ Xem chi tiết +" / "+ Mở sách +", or "Đọc thử [+]" in the
+  bottom bar), where the book comes forward from the shelf, which sinks away meanwhile (on the featured tour the
+  other books are off screen and stay where they are).
+  - *Pages.* Where San Hô publishes "Trang đọc thử" in a product's description (scans of the printed book's
+    first pages; `samplePages`, parsed in `lib/sanho/normalize.ts` — after that heading, or, where the
+    heading follows the pages, the images named for it, `…_doc-thu4…`), those are the pages, at full size,
+    multiplied onto the paper's tone with a gutter shadow by the spine. Eight books have them, and each reaches
+    the opening of its first chapter or story (Bệnh nhân người Anh's "Chương I — Căn biệt thự", Cõi sống của
+    những con ma đói's "Chương 1", Cây's "Sự tái sinh của cây vân sam Ezo"); the magnifier (below) makes it
+    readable. San Hô publishes no chapter text for the others, so their
+    pages are typeset from their copy as a printer sets front matter: half-title, imprint, title page with the
+    San Hô mark, then the introduction, the author's note and what the press said (justified, running heads and
+    folios). Every sample ends on a right-hand page that says so ("Hết phần đọc thử", the printed book's page
+    count), lying on the rest of the book. (`components/three/readerPages.ts`.)
+  - *The open book.* It lies open as a hardcover does: the front board swings over on its joint and comes down
+    level with the back one, the spine unrolling flat beneath the fold, so the two boards make one outline. The
+    text block parts in two stacks from the book's own page count (half as many leaves): the leaves read so far
+    on the left, every leaf still to come on the right — so at the end of the sample the right side still holds
+    the rest of the book. Each stack's top page curves down into the fold, paper into the gutter (the spine's
+    inside shows only at head and tail); the thicker the stack, the steeper the curve and the further its leaves
+    fan back from the fore-edge, their edges showing (in the book's own edge colour when they are sprayed).
+    Round the stacks each board shows its turn-in, the cover cloth folded over its edges, with the pastedown
+    endpaper inside it (`drawPastedown`). Open stacks are drawn at 70% of their height, so a very thick book's
+    pages don't loom past the boards in perspective.
+  - *Opening.* The book straightens and comes to the reader until the open spread fills the reading area
+    (corrected for perspective), opens as above, and the free endpaper turns over to the first pages. A book
+    read before opens where it was left (a bookmark per book in this browser, `lib/readingProgress.ts`; a link's
+    page comes first): it falls open there, the leaves read riding over with the cover. A gentle warm lamp (kept low enough that the paper never burns out white and takes the print with it) follows the
+    pointer over the pages while the room dims a little. Closing, the board comes up and over first (its stack
+    and all), then the book goes back, its parts as they were. The spine is fitted to the boards every frame —
+    half a round from one board's outer edge to the other's — so it stays on the book as it opens, lies under
+    the fold while it is open, and follows the boards when they flap as the book is turned.
+  - *Legible pages.* Typeset pages are set for the screen, not for print. At the reading size a page is a few
+    hundred pixels wide, so the text is large (about 16 px there), a weight heavier than book text and well
+    leaded, in a measure of about 40 characters, with near-black ink and a dark grey for folios and running
+    heads. Scanned pages get a little extra contrast as they're laid onto the paper, so their print stays dark.
+  - *Turning.* Click (or tap) a page, use ←/→, or the bar's arrows; or take a page by hand and drag it across
+    — over half way, or flicked, it goes the way it was flicked; otherwise it falls back. A page is taken where
+    it is pressed (a key or the arrows take it low on the edge, never quite the same place twice), and the
+    paper answers to that:
+    - *By a corner* (the foot or the head), the leaf bends as a cone: its folds fan out from a point beyond
+      that corner, so the corner held swings round towards the fold first while the far corner lies back
+      longer.
+    - *By the middle of the edge*, it rolls over as a cylinder, the whole edge alike.
+    - *Pressed nearer the fold*, the edge leads less.
+
+    The leaf is a flat sheet folded along straight lines (rulings), each strip between two of them flat, so it
+    bends without ever stretching (checked: no two neighbouring points move apart). Its curl starts at the edge,
+    a corner's tip turning over, and spreads in as it rises. The edge goes ahead of the fold on the way up and
+    behind it coming down: the fold lands first, then the edge, still moving, slaps down. A spring bends the
+    outer part back as it swings and lets it bounce a little once down (never into a stack). Let go, it falls the
+    rest of the way, held back by the air.
+
+    With the mouse, a page's edge lifts under the pointer as it comes near: a corner curls up at its tip, the
+    middle of the edge lifts, and the lift follows the pointer along the edge. Pressing (a finger too) lifts it
+    further, and a turn goes on from there. Not up close, and not with reduced motion. The room's light is soft,
+    so the bend is shaded in as well: the page beneath darkens where the leaf hangs close over it (under a
+    lifted corner, in the gutter, on the page it comes down on), and the leaf darkens a little as it turns from
+    lying flat. (`components/three/pageReader.ts`.)
+  - *Up close.* The bar's magnifier (or Z, +/−) brings the pages up until a page is about 900 px wide and its
+    print can be read; the pointer moves the view over the spread (a press that travels pans, one that doesn't
+    turns the page), and the canvas keeps to the reading area. Esc steps back out first.
+  - *Sound* (synthesized, not recorded, as Stripe Press's recorded ones; `lib/bookSound.ts` plays them):
+    - *The hardcover.* Opening: the spine's creak, the crack of its glue, the cover swishing over and the woody
+      thud of the board laid down as the pages settle. Closing: the cover's rush of air and the clap of the
+      boards. Both are timed to the cover's movement.
+    - *The pages*, made sample by sample in `lib/paperSound.ts`:
+      - the crisp tick and crackle of a page coming away from the one under it, crisper by a corner;
+      - its swish through the air: crackling, fluttering paper whose level and brightness follow the leaf's
+        speed every frame, so a page dragged by hand rustles only while it moves;
+      - the soft slap of the air pushed out as it lands, harder the faster it comes down.
+
+      Their energy sits where laptop and phone speakers play it, and a few takes of each are made while the
+      cover opens, so no two turns sound quite alike.
+
+    Silent until the first click, key or touch; the bar's speaker switches it off (remembered).
+  - *Bar.* At the foot of the open book: which book, ← spread/last →, the magnifier, sound, "[ × ] Đóng sách"
+    (or Esc). At the end of the sample "[ × ] Đóng sách" also sits on the book's last page itself, while it lies
+    open there.
+  - *Links.* The spread is in the URL (Stripe Press's /page/N): `/book/<slug>?trang=3`, and on the home page
+    `/?doc-thu=<slug>&trang=3`; loading one opens the book there. Without WebGL the store's photos open in a
+    sheet instead.
+- **Cart (Stripe Press's cart page).** `/cart` opens over whichever page it came from (the nav's
+  "[ GIỎ HÀNG n ]", inverted once something is in it). On the left, a card with an illustration where the 3D
+  scene piles up the chosen books; on the right, the summary: each book with its price, quantity menu and ×,
+  the subtotal, delivery (San Hô's flat rates: 20.000đ inside Hà Nội, 2–3 days; 40.000đ elsewhere, 2–5 days),
+  payment (bank transfer or cash on delivery) and the total. Checkout isn't built yet (the button says so).
+  The title stays at the top of the column and the totals and checkout at the bottom; the lines scroll between.
+  - *The pile.* Every book lies on its back cover, spine to the reader, head to the left; each copy is its own
+    book (clones sharing the textures), copies of one book on one another and the cart's first line on top. A
+    pile is never quite square: each copy sits a little off and a little turned. The longest book spans about
+    three quarters of the card; a tall pile shrinks a little, then pans (to the line pointed at, else with the
+    mouse's height over the card). The canvas is cut to the card while the pile is up.
+  - *Opening.* The page turns (the cart fades in over 0.42 s) as the books on screen slide away to the left,
+    gathering speed. Then, one after another (0.15 s apart, each once its spine has loaded), the books rise in
+    from behind the card's bottom edge under the ones already there, tipped up with the underside to the
+    reader and levelling out as they settle; the pile lifts to take each one.
+  - *In the cart.* Pointing at a line (or a book in the pile) slides that book a little out of the pile;
+    clicking a book or a title opens its page. Taken out, a book shrinks away and the pile closes up; a copy
+    added grows into its place.
+  - *Leaving* (Esc, the back link, browser back): the pile slides away to the left behind the card's edge,
+    the page turns back and its own books slide back in, slowing to a stop.
+  - *Putting a book in the cart* (on its page or from the bottom bar) turns it once round on the spot, the
+    covers swinging out with the turn (0.9 s); taking one out turns it once back, quicker (0.45 s).
+- **Tìm sách (search and filters for the shelf).** Below the shelf: search by the Vietnamese title or the
+  English one (`lib/sanho/englishTitles.ts`: the original, or the English edition's), subtitle, author or
+  translator, or the kind of book in either language ("thiếu nhi" or "children", "fiction", "non-fiction").
+  Accents are optional, punctuation doesn't matter ("shibus tail"), and every word typed must start a word of
+  the book's (so "pat" finds The English Patient and "fiction" doesn't find non-fiction). Filter by category (with counts), availability and
+  price, and sort by newest, price either way or title A–Z. The section holds only the controls and the
+  count: the 3D shelf above shows the result. Books left out sink out of the row, the rest close up (each
+  spine gliding to its new place) in the chosen order, the selection moves to the row's middle if its book
+  went, and the title strip and arrow keys follow the filtered row; the nav says "Tủ sách đã lọc · 21/62".
+  "Xem trên tủ sách ↑" (or Enter in the search box) scrolls up to it. When nothing matches, there are no
+  results: the row sinks out of sight, the shelf says "Không có kết quả" with a hint and "Bỏ lọc" to bring
+  every book back, the nav and the search count read 0, and the title strip and bottom bar step aside. Everything is in the home page's URL (`/?q=cao&the-loai=thieu-nhi&tinh-trang=con-hang&gia=duoi-150k&sap-xep=gia-tang`),
+  so a filtered shelf can be linked to and Back/Forward step through earlier filters (typing replaces the
+  history entry instead of adding one per letter); coming back from a book page keeps the filters.
+- **Cursor.** With a mouse, a dot sits on the pointer and a ring trails it, stretching along fast moves. Over
+  links and buttons the ring swells into a soft disc; over anything draggable (shelf, featured book, reviews
+  reel) it becomes a solid disc labelled "Kéo" / "Xoay" that shrinks while dragging. It squeezes on press,
+  hides over text fields (the system I-beam shows) and when the pointer leaves the window, and turns light
+  over the dark reviews section. Touch devices keep their own behaviour.
+- **Scrollbar.** With a mouse the native scrollbar is replaced by a thin thumb at the right edge that follows
+  the smoothed scroll, shows while scrolling or when the pointer comes near, fades when idle, widens on hover,
+  and can be dragged or clicked. Inner scroll areas get a thin native scrollbar in the same colour.
+- Cursor and scrollbar use the accent colour: the ink in Sáng / Tối, the current book's own colour in Màu sách
+  (`--accent` in `lib/palette.ts`), easing with the page when the book changes.
+- **Điểm sách (reviews).** A reel like Stripe Press's Multimedia section: the active card centred (first and
+  last flush to the edges), neighbours peeking in at 55% until hovered, a 560 ms glide; cards wipe in from the
+  left on first sight and the details slide across when the card changes. Drag, click a neighbour, or use the
+  arrow keys.
+
+## Book designs
+
+The catalogue (title, price, cover, copy) comes from sanhobooks.com. How the finished book looks comes from
+`lib/sanho/designs.ts`: one entry per book, keyed by WooCommerce product id (the number in the product's edit
+link, `post.php?post=5921`). Every field is optional; anything left out is worked out from the cover photo.
+An entry with every field filled in looks like this (the real 5921 entry sets only `case`, `endpaper` and
+`backdrop`, and these artwork files don't exist yet):
+
+```ts
+5921: {
+  // Khi Cơ Thể Nói Không
+  size: { width: 14, height: 20.5, spine: 2.4 },   // cm: trim size and spine width
+  case: { color: "#eceae4", ink: "#3a2f22" },       // outside: spine and board edges; spine lettering
+  endpaper: { color: "#f0a83e", logo: "#f7ddb0" },  // endpaper sheet and logo; logo: null = no logo
+  pageEdges: "#f0a83e",                             // sprayed edges only
+  art: {
+    spine: "/books/khi-co-the-noi-khong/spine.jpg", // upright, letter tops towards the front cover
+    back: "/books/khi-co-the-noi-khong/back.jpg",   // flat back cover
+  },
+  theme: "#f0a83e",                                 // page colour for the "Màu sách" theme
+  backdrop: "/2.png",                               // featured books: which gallery image sits behind
+},
+```
+
+| Field | Drives | When left out |
+| --- | --- | --- |
+| `size` | The 3D book's width, height and thickness | "Khổ" and "Số trang" from the product copy, else the cover's aspect ratio |
+| `case.color` | Spine and board edges | Read from the cover's spine side |
+| `case.ink` | Title, author and mark on the generated spine | Dark or light, whichever reads |
+| `endpaper.color` | Plain paper inside both boards, and the free first and last leaves | The colour that fills most of the cover |
+| `endpaper.logo` | The San Hô logo on the free leaves (`null` for none) | Cream, or a deeper tone of the paper on pale paper |
+| `pageEdges` | Head, tail and fore-edge of the page block | Plain paper |
+| `art.spine` | Replaces the generated spine | Generated from `case` |
+| `art.back` | The back board | The store's "bìa sau" photo, else typeset from the copy |
+| `theme` | "Màu sách" page colours | The colour that fills most of the cover |
+| `backdrop` | Artwork behind a featured book | First landscape gallery image |
+
+Colours are `#rrggbb`. Artwork goes in `public/books/<slug>/` at the printed aspect ratio (or can be an image
+on sanhobooks.com). A malformed entry (a colour like `"red"`, a size out of range, a relative path) fails the
+build with the book id and field; an entry whose id isn't in the store is reported as a warning (e.g. a book
+that isn't published yet). The colours in the 5921 entry were sampled from the store's photos and should be
+replaced with the print spec.
+
+## SEO
+
+- **Site address.** Set `NEXT_PUBLIC_SITE_URL` to the site's domain (e.g. `https://sach.example.vn`) where it's
+  deployed. Canonical links, the sitemap, Open Graph and structured data all use it (`lib/site.ts`). On Vercel
+  the production domain is used if it's unset; locally, `http://localhost:3000`.
+- **Metadata.** Every page has a title ("Bệnh Nhân Người Anh — Michael Ondaatje — San Hô Books"), a
+  description, a canonical URL (`/?q=…` filters point back to `/`), and Open Graph and Twitter cards (the book's
+  cover; on the home page, the first highlighted book's). The cart is `noindex`.
+- **`/sitemap.xml` and `/robots.txt`** (`app/sitemap.ts`, `app/robots.ts`). The sitemap lists the home page,
+  every book with its cover (an image sitemap) and the policy pages, rebuilt with the catalogue. Robots allows
+  everything but the cart, including scripts, styles and images, so crawlers can render the pages.
+- **Structured data** (`lib/structuredData.ts`, JSON-LD).
+  - *Home page:* the shop (a BookStore), the site with its search (`/?q=`, so a search box can show in
+    results), and the shelf's books in order.
+  - *Each book:* a Book that is also a Product on sale. It carries its English and alternate titles, author,
+    translator, ISBN (as `gtin13` when it has 13 digits), pages, format, publisher and year, and an Offer with
+    the price in VND and whether it's in stock, coming soon or sold out. A breadcrumb back to the home page goes
+    with it.
+- **Rendering.** The pages are prerendered, and their HTML holds the content, not an empty shell. The home page
+  has an `h1`, and a book page's title is its `h1`. The book's artwork, the largest picture, is fetched first;
+  other books' artwork loads as it comes near.
+
+## Curation
+
+- **Highlighted books** (the tour at the top of the home page, "Sách mới & nổi bật"): three, one of each kind,
+  chosen in `lib/sanho/highlights.ts` by their book page's address (`/book/<slug>`). They appear in the order
+  listed, and the last one carries the tour on to the shelf.
+
+  ```ts
+  export const HIGHLIGHTS = [
+    { kind: "fiction", book: "thu-quan-anh-trang" },             // Văn học
+    { kind: "nonfiction", book: "khi-co-the-noi-khong" },        // Phi hư cấu
+    { kind: "children", book: "nay-loai-nguoi-mat-sap-mau-roi-nhe" }, // Thiếu nhi
+  ];
+  ```
+
+  - **Empty or unusable choices.** A choice left `null` is filled by the newest book of that kind in stock. So
+    is one that can't be highlighted: not in the store, sold out, or not out yet. The server log says when.
+  - **What counts as each kind.** A book's kind is its category on sanhobooks.com, else the genre in its copy.
+  - **A choice of another kind** is still shown, with a note in the log.
+  - **When changes appear.** The choice is part of the build: change the file and deploy. The store's data is
+    cached for an hour, so a book that has just sold out is replaced within the hour.
+- `backdrop` in a book's entry in `lib/sanho/designs.ts` — which gallery image (matched by URL fragment) is
+  the artwork behind a featured book; otherwise the first landscape image is used.
+- Bundles and box sets ("Combo", "Boxset", "Bộ 8 cuốn") are kept off the shelf.
+
+## Data notes
+
+The page renders whatever the store returns. As of December 2026, 31 of the 62 single books have no
+"Tác giả:" line in their description, so their spines show only the title; adding it in WooCommerce
+fixes them automatically. Books without a "Khổ" (trim size, 36) take their width from the cover
+image's aspect ratio, and books without "Số trang" (28) get a default thickness.
+
+## Not wired up yet
+
+The cart is local (saved in `localStorage`) and checkout is disabled; the newsletter form says it's coming
+soon. Book pages link to the product on sanhobooks.com ("Xem trên sanhobooks.com") for buying until
+checkout exists here.
+
+## Book links
+
+Under "Về tác giả" each book lists what has been said or done about it elsewhere, as rows in the editions' style
+(kind · title · date, place ↗), as Stripe Press lists an author's podcast and website:
+
+- **Matched automatically** from sanhobooks.com's posts (`lib/sanho/catalog.ts`): posts in "Sự kiện" (events
+  San Hô hosted; the date and city are read from the post), "Điểm sách" and "News" that name the book's title
+  (two words or more, matched whole, accents ignored) or link to its product page. Events come first, then
+  newest first; at most six.
+- **Added by hand** in `lib/sanho/links.ts`, keyed by product id, for what lives elsewhere: a podcast episode,
+  a recording of a launch, a Facebook event, the author's website. These are listed first.
+
+When a book has no author bio but has links, the section is called "Sự kiện & bài viết".
+
+## Policies
+
+`/dieu-khoan` (terms of use), `/bao-mat` (privacy and personal data), `/doi-tra` (returns and refunds) and
+`/van-chuyen` (payment and delivery) are static pages outside the 3D experience, linked from the footer and the
+cart. Their text lives in `lib/legal.ts`. It builds on the policies published on sanhobooks.com, using San
+Hô's own terms for returns, fees and delivery times, and is written to what Vietnamese law asks of a shop
+that sells online:
+
+- **Seller details:** name, tax code (MST), address and contacts (Nghị định 52/2013/NĐ-CP on e-commerce, as
+  amended by Nghị định 85/2021/NĐ-CP).
+- **Personal data:** what is processed and why, the legal basis, retention, who it's shared with, the
+  data subject's rights and how to use them, security and breach notification, and children's data (Luật
+  Bảo vệ dữ liệu cá nhân 91/2025/QH15).
+- **Prohibited acts on the site** (Luật An ninh mạng 24/2018/QH14).
+- **Consumer rights a policy can't waive,** including the complaint and dispute route (Luật Bảo vệ quyền
+  lợi người tiêu dùng 19/2023/QH15).
+
+Two of San Hô's original rules were softened to fit that last law: discounted books can still be returned
+when faulty, and the 24-hour limit now only applies to wrong, missing or transport-damaged items. The pages
+also say what this website itself stores: the cart, theme and delivery area stay in the browser.
+
+Have San Hô's legal adviser review the text before relying on it. Update `LEGAL_UPDATED` when it changes.
+

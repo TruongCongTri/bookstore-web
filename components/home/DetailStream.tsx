@@ -1,0 +1,372 @@
+"use client";
+
+import Image from "next/image";
+import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { copy } from "@/lib/copy";
+import { upper } from "@/lib/format";
+import type { Book, RemoteImage } from "@/lib/sanho/types";
+import { BookLinks, EditionRows, PhotoGallery } from "./DetailParts";
+import { useHomeActions } from "./store";
+
+/** Elements the stage reads every frame (by book index). */
+export interface DetailRefs {
+  articles: Map<number, HTMLElement>;
+  rows: Map<number, HTMLElement>;
+  panels: Map<number, HTMLElement>;
+  cols: Map<number, HTMLElement>;
+}
+
+export function createDetailRefs(): DetailRefs {
+  return { articles: new Map(), rows: new Map(), panels: new Map(), cols: new Map() };
+}
+
+const keep = (map: Map<number, HTMLElement>, i: number) => (el: HTMLElement | null) => {
+  if (el) map.set(i, el);
+  else map.delete(i);
+};
+
+/**
+ * Every book's detail page, one after another in shelf order (as on Stripe
+ * Press): scroll past a book's details and the next book arrives as a new
+ * sheet in its own colour. Each book reads as a sticky artwork panel on the
+ * left (the 3D book is drawn over it by the scene) beside its copy on the
+ * right, then full-width quotations and print details.
+ */
+export const DetailStream = memo(function DetailStream({
+  books,
+  order,
+  backdrops,
+  refs,
+  only = null,
+  lead = null,
+}: {
+  books: Book[];
+  order: number[];
+  backdrops: (RemoteImage | null)[];
+  refs: DetailRefs;
+  /** Render just this book's page (the server's HTML for a book URL); the rest follow in the browser. */
+  only?: number | null;
+  /** The book the page was opened at: its title is the page's heading (h1) and its artwork the first thing to load. */
+  lead?: number | null;
+}) {
+  return (
+    <div data-detail-stream>
+      {order.map((i, slot) => (only !== null && i !== only ? null : (
+        <DetailArticle
+          key={books[i].id}
+          book={books[i]}
+          index={i}
+          slot={slot}
+          count={order.length}
+          backdrop={backdrops[i] ?? null}
+          refs={refs}
+          lead={i === lead}
+        />
+      )))}
+    </div>
+  );
+});
+
+/** The store's paper line without its binding clause ("Bìa mềm, giấy ivory; …" → "Giấy ivory; …"): San Hô's editions are hardcovers. */
+function paperOnly(materials: string | null) {
+  const rest = materials?.replace(/^bìa[^,;]*[,;]\s*/i, "").trim();
+  return rest ? rest[0].toLocaleUpperCase("vi") + rest.slice(1) : null;
+}
+
+function Label({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`t-label pb-1.5 text-[11px] ${className}`}>[ {children} ]</div>;
+}
+
+function Rule({ dashed = false }: { dashed?: boolean }) {
+  return dashed ? <div className="detail-dash my-2" /> : <div className="mb-1.5 mt-1 border-t border-rule/35" />;
+}
+
+/** One reveal step of the column (staggered fade when the page opens). */
+/**
+ * How bright the artwork is behind `cap` (the panel's caption): the image is
+ * drawn `object-fit: cover` in the panel, so the caption's box is mapped back
+ * onto the picture, sampled small and averaged (the panel's vignette darkens
+ * its corners a little). Light → the caption goes dark.
+ */
+function backdropIsLight(img: HTMLImageElement, cap: HTMLElement): boolean | null {
+  const W = img.offsetWidth;
+  const H = img.offsetHeight;
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  if (!W || !H || !iw || !ih) return null;
+  const s = Math.max(W / iw, H / ih);
+  const ox = (W - iw * s) / 2;
+  const oy = (H - ih * s) / 2;
+  const sx = Math.max(0, (cap.offsetLeft - 6 - ox) / s);
+  const sy = Math.max(0, (cap.offsetTop - 6 - oy) / s);
+  const sw = Math.min(iw - sx, (cap.offsetWidth + 12) / s);
+  const sh = Math.min(ih - sy, (cap.offsetHeight + 12) / s);
+  if (sw <= 0 || sh <= 0) return null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = 32;
+    c.height = 8;
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, 32, 8);
+    const { data } = ctx.getImageData(0, 0, 32, 8);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    return (sum / (data.length / 4)) * 0.88 > 0.55;
+  } catch {
+    return null;
+  }
+}
+
+/** The artwork panel's caption: white on dark artwork, ink on light, whichever reads. */
+function PanelArt({ backdrop, label, lead = false }: { backdrop: RemoteImage | null; label: string; lead?: boolean }) {
+  const capRef = useRef<HTMLElement>(null);
+  const [light, setLight] = useState(false);
+  return (
+    <>
+      {backdrop ? (
+        <Image
+          src={backdrop.src}
+          alt=""
+          fill
+          sizes="(min-width: 900px) 60vw, 100vw"
+          // The page's own book's artwork is its largest picture: fetched first; the others as they come near.
+          loading={lead ? "eager" : "lazy"}
+          fetchPriority={lead ? "high" : "auto"}
+          className="object-cover"
+          style={{ filter: "saturate(0.86) contrast(0.92) brightness(1.04)" }}
+          onLoad={(e) => {
+            const cap = capRef.current;
+            const v = cap ? backdropIsLight(e.currentTarget, cap) : null;
+            if (v !== null) setLight(v);
+          }}
+        />
+      ) : (
+        <div className="absolute inset-0 bg-ink/[0.06]" />
+      )}
+      <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_45%,transparent_40%,rgb(0_0_0/0.22))]" />
+      <figcaption
+        ref={capRef}
+        className="panel-caption t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4"
+        data-tone={light || !backdrop ? "ink" : "white"}
+      >
+        {label}
+      </figcaption>
+    </>
+  );
+}
+
+function Item({ i, children, className = "", intro }: { i: number; children: ReactNode; className?: string; intro?: boolean }) {
+  return (
+    <div className={`ditem ${className}`} style={{ "--i": i } as CSSProperties} data-detail-intro={intro ? "" : undefined}>
+      {children}
+    </div>
+  );
+}
+
+const DetailArticle = memo(function DetailArticle({
+  book,
+  index,
+  slot,
+  count,
+  backdrop,
+  refs,
+  lead = false,
+}: {
+  book: Book;
+  index: number;
+  slot: number;
+  count: number;
+  backdrop: RemoteImage | null;
+  refs: DetailRefs;
+  lead?: boolean;
+}) {
+  const d = book.detail;
+  const specs: Array<[string, string | null]> = [
+    [copy.detail.size, book.dims.exact ? `${fmtCm(book.dims.w)} × ${fmtCm(book.dims.h)} cm` : null],
+    [copy.detail.pages, book.pages ? `${book.pages}` : null],
+    [copy.detail.weight, d.weight],
+    [copy.detail.isbn, book.isbn],
+    [copy.detail.year, book.year],
+  ];
+  const edition: Array<[string, string | null]> = [
+    [copy.detail.author, book.author],
+    [copy.detail.translator, book.translator],
+    [copy.detail.publisher, book.publisher],
+    [copy.detail.language, d.language],
+    [copy.detail.genre, book.genre],
+  ];
+  const materials = [copy.formats.hardcover, paperOnly(d.materials)].filter(Boolean) as string[];
+  let step = 0;
+
+  return (
+    <article
+      ref={keep(refs.articles, index)}
+      id={`sach-${book.slug}`}
+      data-detail-article={index}
+      aria-label={book.title}
+      className="detail-article relative"
+      style={{ backgroundColor: "var(--article-bg, var(--surface))" }}
+    >
+      <div ref={keep(refs.rows, index)} className="detail-row relative flex flex-col min-[900px]:flex-row">
+        {/* Artwork panel: sticks under the title strip while the copy scrolls by. */}
+        {/* Above the copy: while it opens from the tour, the artwork narrows over the copy and uncovers it. */}
+        <div className="detail-left relative z-[1] min-[900px]:w-[60%]">
+          <div className="detail-sticky">
+            <figure
+              ref={keep(refs.panels, index)}
+              data-detail-panel={index}
+              className="detail-panel relative mx-2 overflow-hidden rounded-[10px] md:ml-4 md:mr-0"
+            >
+              <PanelArt backdrop={backdrop} label={`[ ${slot + 1}/${count} · ${book.title} ]`} lead={lead} />
+            </figure>
+          </div>
+        </div>
+
+        {/* The copy. */}
+        <div ref={keep(refs.cols, index)} data-detail-col={index} className="dcol relative px-4 pb-24 min-[900px]:w-[40%] min-[900px]:pl-6">
+          <Item i={step++}>
+            <Rule />
+            <Label>{copy.detail.manuscript}</Label>
+          </Item>
+          <Item i={step++}>
+            {lead ? <h1 className="detail-title t-display">{book.title}</h1> : <h2 className="detail-title t-display">{book.title}</h2>}
+            {book.subtitle && <p className="detail-subtitle">{book.subtitle}</p>}
+          </Item>
+          <Item i={step++}>
+            {book.author && (
+              <p className="detail-author">
+                + <span className="italic">{book.author}</span> +
+              </p>
+            )}
+            {book.translator && (
+              <p className="t-label mt-2 pl-3.5 text-[11px] text-ink-soft">
+                {copy.detail.translator}: {upper(book.translator)}
+              </p>
+            )}
+          </Item>
+
+          <Item i={step++} className="mt-14" intro>
+            <Rule />
+            <Label>{copy.detail.description}</Label>
+          </Item>
+          {d.description.map((p, k) => (
+            <Item key={k} i={step++} intro>
+              <p className="detail-body indent-[1.5em]">{p}</p>
+            </Item>
+          ))}
+
+          <Item i={step++} className="mt-6">
+            <BuyRows book={book} index={index} />
+          </Item>
+
+          {d.highlights.length > 0 && (
+            <Item i={step++} className="mt-14">
+              <Rule />
+              <Label>{copy.detail.highlights}</Label>
+              <ul className="detail-list">
+                {d.highlights.map((h, k) => (
+                  <li key={k}>{h}</li>
+                ))}
+              </ul>
+            </Item>
+          )}
+
+          {/* About the author (Stripe Press), with the talks, podcasts and articles about the book. */}
+          {(d.aboutAuthor.length > 0 || book.links.length > 0) && (
+            <Item i={step++} className="mt-14">
+              <Rule />
+              <Label>{d.aboutAuthor.length > 0 ? copy.detail.aboutAuthor : copy.detail.links}</Label>
+              {d.aboutAuthor.map((p, k) => (
+                <p key={k} className="detail-body indent-[1.5em]">
+                  {p}
+                </p>
+              ))}
+              <BookLinks links={book.links} />
+            </Item>
+          )}
+
+          {d.audience.length > 0 && (
+            <Item i={step++} className="mt-14">
+              <Rule />
+              <Label>{copy.detail.audience}</Label>
+              <ul className="detail-list">
+                {d.audience.map((a, k) => (
+                  <li key={k}>{a}</li>
+                ))}
+              </ul>
+            </Item>
+          )}
+        </div>
+      </div>
+
+      {/* Full width: quotations, then the colophon. */}
+      <div className="detail-wide px-2 md:px-4">
+        {d.quotes.length > 0 && (
+          <section className="pt-24 min-[900px]:pt-32">
+            <Rule />
+            <Label>{copy.detail.quotes}</Label>
+            <div className="min-[900px]:columns-2 min-[900px]:gap-10">
+              {d.quotes.map((q, k) => (
+                <figure key={k} className="break-inside-avoid pb-3">
+                  <div aria-hidden className="detail-quote-mark">“</div>
+                  {q.by && <figcaption className="detail-quote-name">{q.by.split(",")[0]}</figcaption>}
+                  <blockquote className="detail-quote">{q.text}</blockquote>
+                  {q.by && q.by.includes(",") && <div className="detail-quote-role">{q.by.split(",").slice(1).join(",").trim()}</div>}
+                  <Rule dashed />
+                </figure>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="pb-28 pt-24 min-[900px]:pt-32">
+          <Rule />
+          <Label>{copy.detail.colophon}</Label>
+          <div className="mt-6 grid gap-10 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,40%)]">
+            <div>
+              <SpecGroup label={copy.detail.specs} rows={specs} />
+              {materials.length > 0 && <SpecGroup label={copy.detail.materials} rows={materials.map((m) => [null, m])} />}
+              <SpecGroup label={copy.detail.edition} rows={edition} />
+              {d.gift && <SpecGroup label={copy.detail.gift} rows={[[null, d.gift]]} />}
+            </div>
+            {book.gallery.length > 0 && <PhotoGallery book={book} />}
+          </div>
+        </section>
+      </div>
+    </article>
+  );
+});
+
+const fmtCm = (n: number) => String(n).replace(".", ",");
+
+function SpecGroup({ label, rows }: { label: string; rows: Array<[string | null, string | null]> }) {
+  const shown = rows.filter((r): r is [string | null, string] => !!r[1]);
+  if (!shown.length) return null;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4 border-t border-dashed border-rule/30 py-3">
+      <div className="t-label pt-1 text-[11px]">[ {label} ]</div>
+      <ul className="detail-specs">
+        {shown.map(([k, v], i) => (
+          <li key={i}>
+            – {k ? `${k}: ` : ""}
+            {v}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Buying: the editions (see EditionRows) and "Đọc thử". */
+function BuyRows({ book, index }: { book: Book; index: number }) {
+  const actions = useHomeActions();
+  return (
+    <div>
+      <EditionRows book={book} />
+      {/* Every book opens: to its sample pages where San Hô has scans, else to pages set from its copy. */}
+      <button type="button" className="cover-pill detail-pill mt-5" onClick={() => actions.openBook(index)}>
+        + {copy.reader.open} +
+      </button>
+    </div>
+  );
+}

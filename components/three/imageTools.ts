@@ -1,0 +1,210 @@
+/**
+ * Browser-side image helpers for building book textures from the store's
+ * product photos. sanhobooks.com serves images with
+ * `Access-Control-Allow-Origin: *`, so they can be read back from a canvas.
+ */
+
+export interface RGB {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** Widths Next's image optimizer serves (its default device and image sizes). */
+const OPTIMIZER_WIDTHS = [256, 384, 640, 750, 828, 1080, 1200, 1920];
+
+/**
+ * A store image as the scene needs it: through Next's image optimizer,
+ * resized to about `width` px and re-encoded as WebP — the store's PNG
+ * mockups shrink from up to megabytes to tens of kilobytes, so they download
+ * and decode far quicker and take less memory on the way. Same-origin, so it
+ * reads back from a canvas without CORS. Only the store's uploads (the hosts
+ * next.config allows); anything else is used as it is.
+ */
+export function sized(url: string, width: number) {
+  if (!/^https:\/\/sanhobooks\.com\/wp-content\/uploads\//.test(url)) return url;
+  const w = OPTIMIZER_WIDTHS.find((s) => s >= width) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
+  return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
+}
+
+export function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    const onAbort = () => {
+      img.src = "";
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    img.onload = () => {
+      signal?.removeEventListener("abort", onAbort);
+      // Decoded off the main thread before it is drawn into a canvas (else drawing it decodes it there, mid-frame).
+      img.decode().then(
+        () => resolve(img),
+        () => resolve(img),
+      );
+    };
+    img.onerror = () => reject(new Error(`Could not load ${url}`));
+    img.src = url;
+  });
+}
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+/** Print artwork as supplied (no trimming), scaled so the longest side is at most `maxSide`. */
+export function fitImage(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
+  const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = makeCanvas(img.naturalWidth * k, img.naturalHeight * k);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+/**
+ * Some covers are product mockups on a transparent or flat background, or a
+ * cover letterboxed inside a square photo. Finds the cover's bounding box and
+ * returns it cropped and scaled so the longest side is at most `maxSide`.
+ */
+export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
+  // Analyse at a small size for speed.
+  const scan = Math.min(1, 220 / Math.max(img.naturalWidth, img.naturalHeight));
+  const sw = Math.max(8, Math.round(img.naturalWidth * scan));
+  const sh = Math.max(8, Math.round(img.naturalHeight * scan));
+  const probe = makeCanvas(sw, sh);
+  const pctx = probe.getContext("2d", { willReadFrequently: true })!;
+  pctx.drawImage(img, 0, 0, sw, sh);
+  const { data } = pctx.getImageData(0, 0, sw, sh);
+
+  const at = (x: number, y: number) => (y * sw + x) * 4;
+  const corners = [at(1, 1), at(sw - 2, 1), at(1, sh - 2), at(sw - 2, sh - 2)];
+  const transparent = corners.filter((i) => data[i + 3] < 40).length >= 2;
+  const bg = corners.reduce(
+    (acc, i) => ({ r: acc.r + data[i] / 4, g: acc.g + data[i + 1] / 4, b: acc.b + data[i + 2] / 4 }),
+    { r: 0, g: 0, b: 0 },
+  );
+  // Letterboxing here means a portrait cover centred in a squarish product
+  // photo on a flat, near-white background. A cover that simply has a flat
+  // background colour (and already has book proportions) must not be cropped.
+  const cornerSpread = Math.max(
+    ...corners.map((i) => Math.abs(data[i] - bg.r) + Math.abs(data[i + 1] - bg.g) + Math.abs(data[i + 2] - bg.b)),
+  );
+  const nearWhite = luminance(bg) > 0.75 && Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b) < 28;
+  const squarish = img.naturalHeight / img.naturalWidth < 1.2;
+  const letterboxed = cornerSpread < 30 && nearWhite && squarish;
+
+  const isContent = (i: number) => {
+    if (transparent) return data[i + 3] > 200;
+    return Math.abs(data[i] - bg.r) + Math.abs(data[i + 1] - bg.g) + Math.abs(data[i + 2] - bg.b) > 42;
+  };
+
+  let x0 = 0;
+  let y0 = 0;
+  let x1 = sw - 1;
+  let y1 = sh - 1;
+  if (transparent || letterboxed) {
+    const colHas = (x: number) => {
+      let n = 0;
+      for (let y = 0; y < sh; y++) if (isContent(at(x, y))) n++;
+      return n > sh * 0.04;
+    };
+    const rowHas = (y: number) => {
+      let n = 0;
+      for (let x = x0; x <= x1; x++) if (isContent(at(x, y))) n++;
+      return n > (x1 - x0 + 1) * 0.04;
+    };
+    while (x0 < x1 && !colHas(x0)) x0++;
+    while (x1 > x0 && !colHas(x1)) x1--;
+    while (y0 < y1 && !rowHas(y0)) y0++;
+    while (y1 > y0 && !rowHas(y1)) y1--;
+    // Ignore tiny trims (JPEG noise) and implausible results.
+    const keptW = (x1 - x0 + 1) / sw;
+    const keptH = (y1 - y0 + 1) / sh;
+    if (keptW < 0.3 || keptH < 0.3 || (keptW > 0.97 && keptH > 0.97)) {
+      x0 = 0;
+      y0 = 0;
+      x1 = sw - 1;
+      y1 = sh - 1;
+    } else if (transparent) {
+      // Mockups render a sliver of spine and a soft edge; shave a little extra.
+      const insetX = Math.round((x1 - x0) * 0.012);
+      const insetY = Math.round((y1 - y0) * 0.006);
+      x0 += insetX;
+      x1 -= insetX;
+      y0 += insetY;
+      y1 -= insetY;
+    }
+  }
+
+  const sx = x0 / scan;
+  const sy = y0 / scan;
+  const sWidth = (x1 - x0 + 1) / scan;
+  const sHeight = (y1 - y0 + 1) / scan;
+  const fit = Math.min(1, maxSide / Math.max(sWidth, sHeight));
+  const out = makeCanvas(sWidth * fit, sHeight * fit);
+  const ctx = out.getContext("2d")!;
+  if (transparent) {
+    // Mockup PNGs: flatten onto paper white so any remaining alpha doesn't show.
+    ctx.fillStyle = "#f3efe6";
+    ctx.fillRect(0, 0, out.width, out.height);
+  }
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, out.width, out.height);
+  return out;
+}
+
+/**
+ * Most common colour (coarsely quantised) inside a horizontal band of the
+ * canvas, given as fractions of its width. Returns the mean of that bin, so
+ * the colour actually appears on the cover instead of being a muddy average.
+ */
+export function dominantColor(canvas: HTMLCanvasElement, fromX = 0, toX = 1): RGB {
+  const w = Math.min(64, canvas.width);
+  const h = Math.min(96, canvas.height);
+  const small = makeCanvas(w, h);
+  const ctx = small.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(canvas, 0, 0, w, h);
+  const xa = Math.floor(fromX * w);
+  const xb = Math.max(xa + 1, Math.ceil(toX * w));
+  const { data } = ctx.getImageData(xa, 0, xb - xa, h);
+
+  const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+    const bin = bins.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+    bin.n++;
+    bin.r += r;
+    bin.g += g;
+    bin.b += b;
+    bins.set(key, bin);
+  }
+  let best: { n: number; r: number; g: number; b: number } | null = null;
+  for (const bin of bins.values()) if (!best || bin.n > best.n) best = bin;
+  if (!best) return { r: 200, g: 196, b: 186 };
+  return { r: best.r / best.n, g: best.g / best.n, b: best.b / best.n };
+}
+
+/** Relative luminance, 0..1. */
+export function luminance({ r, g, b }: RGB): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+export function shade({ r, g, b }: RGB, amount: number): RGB {
+  const f = (c: number) => Math.max(0, Math.min(255, amount < 0 ? c * (1 + amount) : c + (255 - c) * amount));
+  return { r: f(r), g: f(g), b: f(b) };
+}
+
+export const css = ({ r, g, b }: RGB, a = 1) =>
+  a === 1 ? `rgb(${r | 0} ${g | 0} ${b | 0})` : `rgb(${r | 0} ${g | 0} ${b | 0} / ${a})`;

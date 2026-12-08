@@ -1,0 +1,2411 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ */
+/* Themes (Sáng / Màu sách / Tối). Set on <html data-theme> before    */
+/* paint. "Màu sách" starts from the light values; Stage then writes  */
+/* the current book's palette inline on <html> (lib/palette.ts).      */
+/*                                                                    */
+/* San hô is coral, and the page reads as a dive down a reef: sand at */
+/* the surface (the shelf, the catalogue) in deep-sea ink, the deep   */
+/* sea below (the reviews), and at the very end the coral endpaper —  */
+/* the footer is the last leaf of a San Hô book, its mark running off */
+/* the corner. Coral marks what you act on (price, cart, selection).  */
+/* Sáng: sand and sea. Tối: the sea at night, coral glowing in it.    */
+/* ------------------------------------------------------------------ */
+
+/* Registered so the page colours can interpolate between books. */
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eee6dc;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #13262f;
+}
+@property --ink-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4a5d64;
+}
+@property --ink-faint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8b989a;
+}
+@property --rule {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #13262f;
+}
+@property --night {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0f2b36;
+}
+@property --on-night {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f2e9df;
+}
+@property --on-night-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #95acb3;
+}
+/* Small accents (cursor, scrollbar): the ink, or in "Màu sách" the book's own colour. */
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #13262f;
+}
+@property --accent-on-night {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f2e9df;
+}
+/* Coral: what you act on (the price, the cart, a selection), and the marks; with ink that reads on it. In "Màu
+   sách" it is the book's own colour. */
+@property --coral {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e8674b;
+}
+@property --on-coral {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #13262f;
+}
+/* The endpaper (the footer): its paper, the ink on it, and the mark printed on it. */
+@property --endpaper {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e8674b;
+}
+@property --on-endpaper {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0d1c23;
+}
+@property --endpaper-mark {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f5cab5;
+}
+
+/* Sáng: sand at the surface, deep-sea ink, the deep sea below, the coral endpaper at the end. */
+:root,
+[data-theme="morning"],
+[data-theme="color"] {
+  --surface: #eee6dc;
+  --ink: #13262f;
+  --ink-soft: #4a5d64;
+  --ink-faint: #8b989a;
+  --rule: #13262f;
+  --night: #0f2b36;
+  --on-night: #f2e9df;
+  --on-night-soft: #95acb3;
+  --accent: #13262f;
+  --accent-on-night: #f2e9df;
+  --coral: #e8674b;
+  --on-coral: #13262f;
+  --endpaper: #e8674b;
+  --on-endpaper: #0d1c23;
+  --endpaper-mark: #f5cab5;
+  --grain-opacity: 0.11;
+  --grain-invert: 0;
+  color-scheme: light;
+}
+
+/* Page colours ease between themes, and in "Màu sách" from one book to the
+   next. The transition lives on <html> only: descendants inherit the
+   interpolated values, so they must not add colour transitions of their own
+   (a transition restarted every frame would trail behind). */
+html {
+  transition:
+    --surface 0.9s ease,
+    --ink 0.9s ease,
+    --ink-soft 0.9s ease,
+    --ink-faint 0.9s ease,
+    --rule 0.9s ease,
+    --night 0.9s ease,
+    --on-night 0.9s ease,
+    --on-night-soft 0.9s ease,
+    --accent 0.9s ease,
+    --accent-on-night 0.9s ease,
+    --coral 0.9s ease,
+    --on-coral 0.9s ease,
+    --endpaper 0.9s ease,
+    --on-endpaper 0.9s ease,
+    --endpaper-mark 0.9s ease;
+}
+/* Book pages blend the colours by scroll from one book to the next: no easing behind the scroll meanwhile. */
+html[data-palette-scrub] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    transition: none;
+  }
+}
+
+/* Tối: the sea at night; shell-coloured ink; the coral glows (and the endpaper is the deep sea, its mark a coral
+   dimmed in the water, so the shell-coloured type crossing it still reads). */
+[data-theme="night"] {
+  --surface: #0c1b22;
+  --ink: #efe5d9;
+  --ink-soft: #a3b3b6;
+  --ink-faint: #64777d;
+  --rule: #efe5d9;
+  --night: #071319;
+  --on-night: #efe5d9;
+  --on-night-soft: #8ea3a8;
+  --accent: #efe5d9;
+  --accent-on-night: #efe5d9;
+  --coral: #f37a5e;
+  --on-coral: #0c1b22;
+  --endpaper: #102f3c;
+  --on-endpaper: #efe5d9;
+  --endpaper-mark: #985447;
+  --grain-opacity: 0.06;
+  --grain-invert: 1;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-night: var(--night);
+  --color-on-night: var(--on-night);
+  --color-on-night-soft: var(--on-night-soft);
+  --color-coral: var(--coral);
+  --color-on-coral: var(--on-coral);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-serif: var(--font-display), ui-serif, Georgia, serif;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Fixed chrome heights: nav row, and nav + title marquee ("stage top"). */
+:root {
+  --nav-h: 62px;
+  --stage-top: 122px;
+}
+@media (min-width: 768px) {
+  :root {
+    --nav-h: 72px;
+    --stage-top: 152px;
+  }
+}
+@media (min-width: 1280px) {
+  :root {
+    --stage-top: 164px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+
+html {
+  background: var(--surface);
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--coral);
+  color: var(--on-coral);
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--coral);
+  outline-offset: 3px;
+}
+
+/* Lenis (smooth scroll) */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis:not(.lenis-autoToggle).lenis-stopped {
+  overflow: clip;
+}
+.lenis [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Typography helpers                                                  */
+/* ------------------------------------------------------------------ */
+
+@layer components {
+  /* Bracketed mono labels: "[ SÁCH MỚI ]" */
+  .t-label {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+
+  /* Condensed high-contrast display serif. */
+  .t-display {
+    font-family: var(--font-serif);
+    font-stretch: 70%;
+    font-variation-settings: "wdth" 70;
+    font-weight: 380;
+    letter-spacing: -0.015em;
+  }
+
+  .t-serif {
+    font-family: var(--font-serif);
+    font-stretch: 88%;
+    font-variation-settings: "wdth" 88;
+    font-weight: 360;
+    letter-spacing: -0.01em;
+  }
+
+  /* "+ Label +" pill button */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 0.5em 1.05em;
+    font-size: 15px;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      background-color 0.25s ease,
+      color 0.25s ease;
+  }
+  .pill:hover {
+    background: currentColor;
+  }
+  .pill:hover > span {
+    color: var(--pill-hover-ink, var(--surface));
+  }
+}
+
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ */
+/* Film grain                                                          */
+/* ------------------------------------------------------------------ */
+
+.grain {
+  position: fixed;
+  inset: -100%;
+  z-index: 90;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  filter: invert(var(--grain-invert));
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 -0.12'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  animation: grain 1s steps(8) infinite;
+  will-change: transform;
+}
+
+@keyframes grain {
+  0% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-3%, 2%, 0); }
+  25% { transform: translate3d(2%, -4%, 0); }
+  37% { transform: translate3d(-5%, -1%, 0); }
+  50% { transform: translate3d(4%, 3%, 0); }
+  62% { transform: translate3d(-2%, 5%, 0); }
+  75% { transform: translate3d(5%, -3%, 0); }
+  87% { transform: translate3d(-4%, 4%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Title strip                                                         */
+/* ------------------------------------------------------------------ */
+
+/* The active title swaps its italic for the upright cut: a short crossfade
+   where the italic leans away (skewX 9°) and the upright straightens up
+   from -5°, both pivoting near the baseline. */
+.mq-italic,
+.mq-upright {
+  transform-origin: 0 78%;
+  transition:
+    opacity 0.4s ease,
+    transform 0.4s ease;
+}
+.mq-italic {
+  opacity: 0.8;
+}
+.mq-upright {
+  opacity: 0;
+  transform: skewX(-5deg);
+}
+.mq-item[data-active] .mq-italic {
+  opacity: 0;
+  transform: skewX(9deg);
+  transition-duration: 0.448s;
+}
+.mq-item[data-active] .mq-upright {
+  opacity: 1;
+  transform: none;
+  transition-duration: 0.448s;
+}
+.mq-tag {
+  transform: translateX(var(--mq-tag-x, 0px));
+}
+
+/* Pills over the cover-out shelf book: page-coloured, inverted on hover. */
+.cover-pill {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  cursor: pointer;
+  padding: 7.2px 16px;
+  border-radius: 40px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.cover-pill:hover,
+.cover-pill:focus-visible {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+/* Review details: the incoming text slides in from the side the reel moved
+   towards, the outgoing one slides away the other way. */
+@keyframes details-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(36px * var(--slide-dir, 1)));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes details-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(-36px * var(--slide-dir, 1)));
+  }
+}
+
+@keyframes label-in {
+  from {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grain {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+  }
+  .mq-italic,
+  .mq-upright {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scrollbars                                                          */
+/* ------------------------------------------------------------------ */
+
+/* Inner scrollers (cart, sample pages): thin, in the accent colour. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent;
+}
+
+/* With a mouse the page's own scrollbar is replaced by <ScrollBar>. */
+@media (hover: hover) and (pointer: fine) {
+  html.has-scrollbar {
+    scrollbar-width: none;
+  }
+  html.has-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.sb {
+  --sb-color: var(--accent);
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  width: 14px;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.sb[data-tone="night"] {
+  --sb-color: var(--accent-on-night);
+}
+.sb[data-active],
+.sb:hover {
+  opacity: 1;
+  transition-duration: 0.15s;
+}
+.sb-thumb {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--sb-color);
+  opacity: 0.55;
+  cursor: grab;
+  transition:
+    width 0.2s ease,
+    opacity 0.2s ease;
+  will-change: transform;
+}
+.sb:hover .sb-thumb,
+.sb[data-dragging] .sb-thumb {
+  width: 7px;
+  opacity: 0.85;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cursor                                                              */
+/* ------------------------------------------------------------------ */
+
+@media (hover: hover) and (pointer: fine) {
+  html.has-cursor,
+  html.has-cursor * {
+    cursor: none !important;
+  }
+  html.has-cursor :is(input, textarea, select, [contenteditable="true"]) {
+    cursor: auto !important;
+  }
+}
+
+.cc {
+  --cc: var(--accent);
+  --cc-halo: color-mix(in srgb, var(--surface) 55%, transparent);
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.cc[data-tone="night"] {
+  --cc: var(--accent-on-night);
+  --cc-halo: color-mix(in srgb, var(--night) 55%, transparent);
+}
+.cc[data-visible] {
+  opacity: 1;
+}
+.cc-pos {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+.cc-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--cc);
+  /* A faint halo in the page colour keeps it visible over artwork of the same tone. */
+  box-shadow: 0 0 0 1px var(--cc-halo);
+  transition:
+    transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease;
+}
+.cc-stretch {
+  position: absolute;
+  will-change: transform;
+}
+.cc-ring {
+  --size: 34px;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  border: 1.5px solid var(--cc);
+  border-radius: 50%;
+  background: transparent;
+  box-shadow:
+    0 0 0 1px var(--cc-halo),
+    inset 0 0 0 1px var(--cc-halo);
+  opacity: 0.55;
+  transition:
+    width 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    margin 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.3s ease,
+    background-color 0.3s ease,
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cc-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--surface);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.2s ease,
+    transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cc[data-tone="night"] .cc-label {
+  color: var(--night);
+}
+
+/* Over links and buttons: the ring swells into a soft disc, the dot hides. */
+.cc[data-mode="link"] .cc-ring {
+  --size: 58px;
+  background: color-mix(in srgb, var(--cc) 14%, transparent);
+  opacity: 0.9;
+}
+.cc[data-mode="link"] .cc-dot {
+  transform: scale(0);
+}
+/* Over something that can be dragged: a solid disc that says so. */
+.cc:is([data-mode="grab"], [data-mode="grabbing"]) .cc-ring {
+  --size: 76px;
+  background: var(--cc);
+  opacity: 0.92;
+}
+.cc:is([data-mode="grab"], [data-mode="grabbing"]) .cc-dot {
+  transform: scale(0);
+}
+.cc[data-mode="grab"] .cc-label {
+  opacity: 1;
+  transform: none;
+}
+.cc[data-mode="grabbing"] .cc-ring {
+  --size: 52px;
+}
+/* Disabled controls: a faint ring. */
+.cc[data-mode="disabled"] .cc-ring {
+  opacity: 0.2;
+}
+/* Text fields keep the system I-beam. */
+.cc[data-mode="text"] {
+  opacity: 0;
+}
+/* Pressing anywhere: a quick squeeze. */
+.cc[data-pressed] .cc-ring {
+  transform: scale(0.82);
+}
+.cc[data-pressed] .cc-dot {
+  transform: scale(1.6);
+}
+.cc[data-pressed]:is([data-mode="link"], [data-mode="grab"], [data-mode="grabbing"]) .cc-dot {
+  transform: scale(0);
+}
+
+/* ------------------------------------------------------------------ */
+/* Book detail pages (Stripe Press's book page)                        */
+/* ------------------------------------------------------------------ */
+
+/* The artwork panel sits under the title strip while the copy scrolls by. */
+.detail-panel {
+  height: calc(100svh - var(--stage-top) - 24px);
+  will-change: width, clip-path;
+}
+@media (min-width: 900px) {
+  .detail-sticky {
+    position: sticky;
+    top: var(--stage-top);
+  }
+  /* Room to read beside the book before it leaves. */
+  .detail-row {
+    min-height: calc(130svh - var(--stage-top));
+  }
+}
+@media (max-width: 899px) {
+  .detail-panel {
+    height: 64svh;
+  }
+  .dcol {
+    padding-top: 28px;
+  }
+}
+
+.detail-title {
+  margin: 10px 0 8px;
+  padding-left: 14px;
+  /* 40px at 375 → 56px at 1728, like Stripe's. */
+  font-size: calc(40px + (56 - 40) * (100vw - 375px) / (1728 - 375));
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+.detail-subtitle {
+  padding-left: 14px;
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 19px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+.detail-author {
+  margin-top: 6px;
+  padding-left: 14px;
+  font-weight: 300;
+  font-size: 21px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.detail-body {
+  margin: 14px 0;
+  padding-left: 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.detail-list {
+  margin: 12px 0;
+  padding-left: 14px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.detail-list li {
+  padding-left: 1.1em;
+  text-indent: -1.1em;
+  margin: 6px 0;
+}
+.detail-list li::before {
+  content: "– ";
+}
+.detail-specs {
+  font-size: 16px;
+  line-height: 1.6;
+}
+.detail-price-table {
+  border-top: 1px solid color-mix(in srgb, var(--rule) 25%, transparent);
+}
+.detail-price-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 16px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 25%, transparent);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+.detail-price-row:hover:not(:disabled),
+.detail-price-row:focus-visible {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.detail-price-row:disabled {
+  color: var(--ink-soft);
+}
+.detail-pill {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.detail-dash {
+  height: 1px;
+  background-image: repeating-linear-gradient(
+    to right,
+    color-mix(in srgb, var(--rule) 45%, transparent) 0 2px,
+    transparent 2px 4px
+  );
+}
+.detail-quote-mark {
+  padding: 30px 0 0 14px;
+  margin: 0 0 -20px;
+  font-family: var(--font-serif);
+  font-size: 80px;
+  line-height: 0.9;
+}
+.detail-quote-name {
+  padding: 0 20px 0 14px;
+  margin: 17px 0 18px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.detail-quote {
+  padding: 0 20px 0 14px;
+  margin: 0 0 21px;
+  font-weight: 300;
+  font-size: 18px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.detail-quote-role {
+  padding: 0 20px 0 14px;
+  margin: 0 0 30px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.detail-photo {
+  animation: ditem-in 300ms ease-out both;
+}
+
+/* Opening: the copy slides in from the right (600 ms, Stripe's ease) while
+   its items fade in one after another (220 ms each, 45 ms apart). */
+.dcol[data-reveal] {
+  animation: dcol-in 600ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms) both;
+}
+.dcol[data-reveal] .ditem {
+  animation: ditem-in 220ms ease-out both;
+  animation-delay: calc(var(--reveal-delay, 0ms) + 90ms + min(var(--i, 0) * 45ms, 980ms));
+}
+@keyframes dcol-in {
+  from {
+    transform: translateX(5vw);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ditem-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Leaving: the page's copy and panels fade at once, on a short ease-in. */
+[data-leaving] > [data-detail-stream] {
+  opacity: 0;
+  transition: opacity 260ms cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+/* The title strip on a detail page: titles only over the artwork column. */
+@property --mq-end {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+.stage-strip {
+  --mq-end: 100%;
+  transition:
+    --mq-end 640ms cubic-bezier(0.45, 0, 0.55, 1),
+    opacity 300ms ease;
+}
+@media (min-width: 900px) {
+  .stage-strip[data-detail] {
+    --mq-end: 61%;
+  }
+}
+/* Copy scrolling up under the strip fades out instead of being cut. */
+.detail-topfade {
+  position: absolute;
+  top: var(--stage-top);
+  right: 0;
+  left: 0;
+  height: 36px;
+  background: linear-gradient(var(--surface), transparent);
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+@media (min-width: 900px) {
+  .detail-topfade {
+    left: 60%;
+  }
+}
+.stage-strip[data-detail] ~ .detail-topfade {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Book page: editions (Stripe Press's format rows)                    */
+/* ------------------------------------------------------------------ */
+
+.fmt-table {
+  --fmt-rule: color-mix(in srgb, var(--rule) 45%, transparent);
+  border-top: 1px dotted var(--fmt-rule);
+  border-bottom: 1px dotted var(--fmt-rule);
+}
+.fmt-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 41px;
+  border-top: 1px dotted var(--fmt-rule);
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.fmt-row:first-child {
+  border-top: 0;
+}
+.fmt-row:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.fmt-row:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -4px;
+}
+/* In the cart: the row inverts, ink on paper turned paper on ink. */
+.fmt-row[data-selected],
+.fmt-row[data-selected]:hover {
+  background: var(--ink);
+  color: var(--surface);
+}
+.fmt-row[data-off] {
+  cursor: default;
+}
+.fmt-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  padding: 0 16px;
+}
+.fmt-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 3.2em;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+/* Prices (Price.tsx), set to be seen: the amount large and firm, the đ a size smaller, a regular price struck out
+   before it, small and faint. Sized where they sit. */
+.price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6em;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.price-now {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.price-cur {
+  margin-left: 0.08em;
+  font-size: 0.7em;
+  font-weight: 600;
+}
+.price-was {
+  font-size: 0.66em;
+  font-weight: 400;
+  opacity: 0.55;
+}
+/* A book page's editions: the price stands out of its row. */
+.fmt-price {
+  font-size: 22px;
+  line-height: 1;
+}
+/* The bottom bar: a solid coral pill (in Màu sách, the book's colour), so it reads over the 3D books. */
+.bar-price {
+  font-size: 18px;
+  line-height: 1;
+}
+.bar-price .price-now {
+  padding: 6px 12px 7px;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--on-coral);
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.45);
+  transition:
+    transform 220ms var(--ease-out-expo),
+    box-shadow 220ms ease;
+}
+.bar-price .price-was {
+  font-size: 12px;
+}
+.bar-buy:not(:disabled):hover .bar-price .price-now,
+.bar-buy:focus-visible .bar-price .price-now {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 22px -8px rgb(0 0 0 / 0.5);
+}
+@media (max-width: 639px) {
+  .bar-price {
+    font-size: 16px;
+  }
+}
+/* Links under "Về tác giả": a mono kind label, the title (up to two lines), date ↗. */
+.fmt-link .fmt-name {
+  gap: 12px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  min-width: 0;
+}
+.fmt-kind {
+  flex: none;
+  width: 6.5em;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.fmt-link-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.fmt-link .fmt-value {
+  font-size: 13px;
+  opacity: 0.75;
+}
+/* The suffix types itself in: 12 steps over 700 ms, once the row is in view
+   (staggered, see EditionRows) and again when the pointer comes onto it. */
+.fmt-suffix,
+.fmt-suffix-auto {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.fmt-row[data-typed] .fmt-suffix {
+  animation: fmt-type 700ms steps(12) var(--type-delay, 0ms) forwards;
+}
+.fmt-row:hover .fmt-suffix {
+  animation: fmt-type 700ms steps(12) forwards;
+}
+.fmt-suffix-auto {
+  animation: fmt-type 700ms steps(12) forwards;
+}
+@keyframes fmt-type {
+  from {
+    max-width: 0;
+  }
+  to {
+    max-width: 24ch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fmt-suffix,
+  .fmt-suffix-auto {
+    max-width: none;
+    animation: none !important;
+  }
+}
+.fmt-cart-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.fmt-qty {
+  margin-left: 4px;
+  border-bottom: 1px solid currentColor;
+}
+.fmt-remove-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.fmt-remove-label {
+  position: absolute;
+  right: 100%;
+  margin-right: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.fmt-remove-wrap:hover .fmt-remove-label {
+  opacity: 0.7;
+}
+.fmt-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding-bottom: 3px;
+  border: 0.8px solid currentColor;
+  border-radius: 50%;
+  font-weight: 200;
+  font-size: 19px;
+  line-height: 1;
+  opacity: 0.75;
+  transition: opacity 200ms ease;
+}
+.fmt-remove-wrap:hover .fmt-remove {
+  opacity: 1;
+}
+
+/* An e-book or audiobook shown on the 3D book: the canvas thins a little. */
+.stage-canvas {
+  transition: opacity 400ms ease-in-out;
+}
+.stage-canvas[data-holo] {
+  opacity: 0.9;
+}
+
+/* ------------------------------------------------------------------ */
+/* Book page: photos (Stripe Press's production gallery)               */
+/* ------------------------------------------------------------------ */
+
+.pg-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1075 / 1433;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  /* Vertical swipes still scroll the page; horizontal ones step the photos. */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+.pg-frame:focus-visible {
+  outline: 1px solid var(--color-coral);
+  outline-offset: 3px;
+}
+.pg-layer {
+  position: absolute;
+  inset: -1px;
+  overflow: hidden;
+}
+.pg-content {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.pg-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pg-thumb {
+  display: flex;
+  flex: 0 0 calc(20% - 4.8px);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  opacity: 0.55;
+  transition: opacity 200ms ease;
+}
+.pg-thumb[aria-pressed="true"],
+.pg-thumb:hover {
+  opacity: 1;
+}
+.pg-thumb-img {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1075 / 1433;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.pg-thumb-n {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cart page (Stripe Press's cart): a card where the 3D books stack,  */
+/* the summary column beside it. Over the page, under the canvas.     */
+/* ------------------------------------------------------------------ */
+.cart-view {
+  position: fixed;
+  inset: 0;
+  z-index: 30; /* above the page and its bars; the stage's canvas comes up over it to draw the stack */
+  color: var(--ink);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 380ms ease,
+    visibility 0s linear 380ms;
+}
+.cart-view[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 420ms ease 60ms,
+    visibility 0s;
+}
+.cart-view::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+}
+.cart-card {
+  position: absolute;
+  top: calc(var(--nav-h) + 8px);
+  left: 16px;
+  width: calc((100vw - 32px) * 0.6);
+  bottom: 16px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.cart-col {
+  position: absolute;
+  top: var(--nav-h);
+  right: 0;
+  bottom: 0;
+  left: calc(16px + (100vw - 32px) * 0.6 + 0.875rem);
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.cart-col::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 899px) {
+  .cart-card {
+    display: none;
+  }
+  .cart-col {
+    left: 0;
+    padding: 0 16px;
+  }
+}
+/* Title and summary label stay at the top, the totals and checkout at the bottom; the lines scroll between. */
+.cart-head,
+.cart-pay {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+}
+.cart-head {
+  top: 0;
+}
+.cart-pay {
+  bottom: 0;
+  padding-bottom: 16px;
+}
+.cart-title {
+  padding: clamp(16px, 3vh, 32px) 0 12px;
+  font-size: clamp(30px, 2.6vw, 40px);
+  line-height: 0.95;
+}
+/* Focused when the page opens, for screen readers; nothing to show. */
+.cart-title:focus-visible {
+  outline: none;
+}
+.cart-rule {
+  border-top: 1px solid color-mix(in srgb, var(--rule) 40%, transparent);
+}
+.cart-lines {
+  --cart-dots: color-mix(in srgb, var(--rule) 45%, transparent);
+}
+.cart-line {
+  padding: 14px 16px 14px 16px;
+  border-top: 1px dotted var(--cart-dots);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  transition: background-color 200ms ease;
+}
+.cart-line:first-child {
+  border-top: 0;
+}
+.cart-line:hover,
+.cart-line:focus-within {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.cart-line-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.cart-line-title {
+  text-align: left;
+  text-decoration: underline transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 200ms ease;
+}
+.cart-line-title:hover,
+.cart-line-title:focus-visible {
+  text-decoration-color: currentColor;
+  outline: none;
+}
+.cart-line-price {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cart-line-author {
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+.cart-line-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+.cart-qty,
+.cart-ship {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cart-qty select,
+.cart-ship select {
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.cart-qty select {
+  padding: 2px 16px 2px 2px;
+  font-variant-numeric: tabular-nums;
+}
+.cart-ship select {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cart-qty select:focus-visible,
+.cart-ship select:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+.cart-qty select option,
+.cart-ship select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+.cart-qty-caret {
+  position: absolute;
+  right: 2px;
+  width: 8px;
+  pointer-events: none;
+}
+.cart-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.cart-remove:hover,
+.cart-remove:focus-visible {
+  background: var(--ink);
+  color: var(--surface);
+  outline: none;
+}
+.cart-totals {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.cart-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.cart-totals dt {
+  white-space: nowrap;
+}
+.cart-totals dd {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cart-totals dd.cart-note {
+  white-space: normal;
+  text-align: right;
+}
+.cart-total {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.cart-checkout {
+  margin-top: 18px;
+  width: 100%;
+  padding: 13px 16px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.cart-checkout:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cart-link {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cart-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  font-size: 15px;
+}
+.cart-foot {
+  margin-top: auto;
+  padding: 32px 0 16px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+.cart-foot a:hover {
+  color: var(--ink);
+}
+/* The stage's canvas leaves its sticky place for the whole viewport while the cart shows, over the cart's card. */
+.stage-sticky[data-cart] {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 31;
+}
+/* …so the page underneath must not take back the room it left in the flow. */
+.stage-sticky[data-cart] ~ .stage-content {
+  margin-top: 0 !important;
+}
+/* The title strip steps aside while the cart shows (and is back as soon as it goes). */
+.stage-sticky[data-cart-open] .stage-strip,
+.stage-sticky[data-cart-open] .detail-topfade {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cart-view,
+  .cart-view[data-open] {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tìm sách: search, filters, sorting, and the books that match        */
+/* ------------------------------------------------------------------ */
+.cat-tools {
+  --cat-dots: color-mix(in srgb, var(--rule) 45%, transparent);
+  margin-top: 28px;
+  border-top: 1px dotted var(--cat-dots);
+}
+.cat-search {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px dotted var(--cat-dots);
+}
+.cat-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 0;
+  background: transparent;
+  font-size: clamp(20px, 2.2vw, 30px);
+  line-height: 1.2;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
+  transition: border-color 200ms ease;
+}
+.cat-search input::placeholder {
+  color: var(--ink-faint);
+}
+.cat-search input:focus {
+  outline: none;
+  border-bottom-color: var(--ink);
+}
+.cat-row {
+  display: grid;
+  grid-template-columns: 9.5em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px dotted var(--cat-dots);
+}
+.cat-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+@media (max-width: 699px) {
+  .cat-search,
+  .cat-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+.cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease;
+}
+.cat-chip:hover {
+  border-color: var(--ink);
+}
+.cat-chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.cat-chip-n {
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+.cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+}
+.cat-reset {
+  margin-left: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* "Xem trên tủ sách": a filter pill, filled. */
+.cat-go,
+.cat-go:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.cat-go:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+/* Sort: a pill like the filters, opening a list beneath it. */
+.cat-sort {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cat-sort-caret {
+  width: 8px;
+  transition: transform 200ms ease;
+}
+.cat-sort[data-open] .cat-sort-caret {
+  transform: rotate(180deg);
+}
+.cat-sort[data-open] .cat-sort-button {
+  border-color: var(--ink);
+}
+.cat-sort-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 14px 40px -14px rgb(0 0 0 / 0.3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  outline: none;
+  animation: cat-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top right;
+}
+@keyframes cat-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+.cat-sort-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.cat-sort-list li[data-active] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.cat-sort-list li[aria-selected="true"] {
+  font-weight: 600;
+}
+.cat-sort-list li span:last-child[aria-hidden] {
+  font-size: 7px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cat-sort-list {
+    animation: none;
+  }
+}
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 12px;
+}
+@media (min-width: 700px) {
+  .cat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 36px 16px;
+  }
+}
+@media (min-width: 1200px) {
+  .cat-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.cat-item {
+  animation: cat-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cat-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.cat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+}
+.cat-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  overflow: hidden;
+  transition: background-color 300ms ease;
+}
+.cat-cover img {
+  padding: 10%;
+  filter: drop-shadow(0 10px 14px rgb(0 0 0 / 0.18));
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cat-card:hover .cat-cover img,
+.cat-card:focus-visible .cat-cover img {
+  transform: translateY(-4px) scale(1.035);
+}
+.cat-card:hover .cat-cover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.cat-tag {
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+.cat-title {
+  font-family: var(--font-serif);
+  font-size: clamp(17px, 1.5vw, 21px);
+  line-height: 1.15;
+}
+.cat-author,
+.cat-price {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.cat-author {
+  color: var(--ink-soft);
+}
+.cat-empty {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 40px 0;
+  font-size: 17px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cat-item {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Policy pages (Điều khoản, Bảo mật, Đổi trả, Vận chuyển)             */
+/* ------------------------------------------------------------------ */
+.legal {
+  --legal-dots: color-mix(in srgb, var(--rule) 45%, transparent);
+  min-height: 100svh;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+@media (min-width: 768px) {
+  .legal {
+    padding: 0 16px;
+  }
+}
+.legal-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--surface);
+}
+.legal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  border-bottom: 1px solid currentColor;
+}
+.legal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 9px 0;
+  border-bottom: 1px dotted var(--legal-dots);
+}
+.legal-tab {
+  color: var(--ink-soft);
+  transition: color 200ms ease;
+}
+.legal-tab:hover,
+.legal-tab[aria-current="page"] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.legal-title {
+  margin-top: clamp(32px, 6vh, 72px);
+  font-size: clamp(44px, 7vw, 104px);
+  font-weight: 300;
+  line-height: 0.95;
+}
+.legal-meta {
+  margin-top: 14px;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.legal-grid {
+  display: grid;
+  gap: 32px;
+  margin-top: 40px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 35%, transparent);
+}
+@media (min-width: 900px) {
+  .legal-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+  }
+  .legal-body {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .legal-toc {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 92px;
+    align-self: start;
+  }
+}
+.legal-toc ol {
+  list-style: decimal-leading-zero inside;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--ink-soft);
+}
+.legal-toc a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.legal-body {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.legal-intro {
+  margin-bottom: 28px;
+  font-size: 17px;
+  line-height: 1.5;
+}
+.legal-section {
+  padding: 16px 0 20px;
+  border-top: 1px dotted var(--legal-dots);
+  scroll-margin-top: 100px;
+}
+.legal-section h2 {
+  margin-bottom: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.legal-section p + p,
+.legal-section p + ul {
+  margin-top: 10px;
+}
+.legal-section ul {
+  display: grid;
+  gap: 6px;
+}
+.legal-section li {
+  position: relative;
+  padding-left: 18px;
+}
+.legal-section li::before {
+  content: "–";
+  position: absolute;
+  left: 2px;
+}
+.legal-foot {
+  display: grid;
+  gap: 8px;
+  margin-top: 64px;
+  padding: 16px 0 28px;
+  border-top: 1px solid currentColor;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+@media (min-width: 900px) {
+  .legal-foot {
+    grid-template-columns: 1fr auto;
+  }
+}
+.legal-foot a:hover {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ */
+/* Đọc thử: the reader's bar, and "+ Mở sách +" by the pointer         */
+/* ------------------------------------------------------------------ */
+.reader-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #14110e 82%, transparent);
+  color: #f1ece2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 300ms ease,
+    visibility 0s linear 300ms;
+}
+.reader-bar[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 400ms ease 700ms,
+    visibility 0s;
+}
+.reader-title {
+  max-width: 34vw;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+}
+@media (max-width: 699px) {
+  .reader-title {
+    display: none;
+  }
+}
+.reader-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6ch;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition:
+    background-color 200ms ease,
+    opacity 200ms ease;
+}
+.reader-btn:hover:not(:disabled),
+.reader-btn:focus-visible {
+  background: rgb(255 255 255 / 0.14);
+  outline: none;
+}
+.reader-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.reader-sound[aria-pressed="false"] {
+  opacity: 0.55;
+}
+.reader-btn[aria-pressed="true"].reader-zoom {
+  background: rgb(255 255 255 / 0.2);
+}
+.reader-count {
+  min-width: 3.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.reader-close {
+  margin-left: 4px;
+}
+/* On the sample's last page: shut the book (the stage pins it there, data-on while that page lies open). */
+.reader-end {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6ch;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #14110e 84%, transparent);
+  color: #f1ece2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgb(20 17 14 / 0.18);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms ease,
+    background-color 200ms ease,
+    visibility 0s linear 220ms;
+}
+.reader-end[data-on="1"] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 380ms ease 120ms,
+    background-color 200ms ease,
+    visibility 0s;
+}
+.reader-end:hover,
+.reader-end:focus-visible {
+  background: #14110e;
+  outline: none;
+}
+/* Stripe Press's "+ Open book +": rides by the pointer while it is on the book. */
+.open-pill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #14110e 80%, transparent);
+  color: #f1ece2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  transition:
+    opacity 220ms ease,
+    transform 90ms linear;
+}
+@media (hover: none) {
+  .open-pill {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Weaker devices (the 3D scene's quality tier, set on <html>): no     */
+/* blurs over the moving canvas, no filters on the big backdrops — the */
+/* compositor would redo both on every frame while things move.        */
+/* ------------------------------------------------------------------ */
+html[data-perf="low"] .reader-bar,
+html[data-perf="low"] .reader-end,
+html[data-perf="low"] .open-pill {
+  backdrop-filter: none;
+  background: #14110e;
+}
+html[data-perf="low"] .backdrop-img {
+  filter: none !important;
+}
+
+/* ------------------------------------------------------------------ */
+/* "Đọc thử" on a book page read past its introduction: where to open */
+/* ------------------------------------------------------------------ */
+.read-choice {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 14px 40px -14px rgb(0 0 0 / 0.3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  animation: cat-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+}
+.read-choice-q {
+  padding: 2px 8px 8px;
+  color: var(--ink-soft);
+  white-space: normal;
+}
+.read-choice-opt {
+  padding: 8px;
+  border-radius: 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+.read-choice-opt:hover,
+.read-choice-opt:focus-visible {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  outline: none;
+}
+/* Opened in the middle of a book page: the stage comes up over the copy, on a backdrop of the page's colour. */
+.stage-sticky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 450ms ease;
+}
+.stage-sticky[data-read-center] {
+  z-index: 31;
+  pointer-events: auto;
+}
+.stage-sticky[data-read-center]::before {
+  opacity: 0.94;
+}
+
+/* A book page's artwork caption: white over dark artwork, ink over light (measured when the picture loads). */
+.panel-caption {
+  transition: color 300ms ease;
+}
+.panel-caption[data-tone="white"] {
+  color: rgb(255 255 255 / 0.9);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+.panel-caption[data-tone="ink"] {
+  color: rgb(25 23 21 / 0.86);
+  text-shadow: 0 0 6px rgb(255 255 255 / 0.45);
+}
+
+/* The quantity picker (book page rows, cart lines): the number and a caret; its list takes the colours of where
+   it was opened (its ink set inline, its background as --qm-bg: that spot's colour made solid, a touch towards
+   its ink, so the list stands clear of what's under it). */
+.qty-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 2px;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.qty-menu:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+.qty-menu-caret {
+  width: 8px;
+  transition: transform 200ms ease;
+}
+.qty-menu[data-open] .qty-menu-caret {
+  transform: rotate(180deg);
+}
+.qty-menu-list {
+  position: fixed;
+  z-index: 60;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: var(--qm-bg, var(--surface));
+  box-shadow:
+    0 18px 44px -14px rgb(0 0 0 / 0.42),
+    0 2px 6px rgb(0 0 0 / 0.08);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  outline: none;
+  overscroll-behavior: contain;
+  animation: cat-menu-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.qty-menu-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.qty-menu-list li[data-active] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.qty-menu-list li[aria-selected="true"] {
+  font-weight: 600;
+}
+.qty-menu-list li span:last-child[aria-hidden] {
+  font-size: 7px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qty-menu-list {
+    animation: none;
+  }
+}
+
+/* The shelf when nothing matches the search or filters: the row has sunk away, and this says so. */
+.shelf-empty {
+  position: absolute;
+  inset: var(--stage-top, 0) 0 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 24px 80px;
+  text-align: center;
+  animation: shelf-empty-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.shelf-empty-title {
+  font-size: clamp(44px, 7vw, 96px);
+  line-height: 0.95;
+}
+.shelf-empty-hint {
+  max-width: 34em;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+@keyframes shelf-empty-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-empty {
+    animation: none;
+  }
+}
+/* With nothing on the shelf, the title strip has no title to show. */
+.stage-strip[data-empty] > * {
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+/* ------------------------------------------------------------------ */
+/* San hô: the coral mark (CoralMark.tsx) and where it grows          */
+/* ------------------------------------------------------------------ */
+
+.coral-mark {
+  display: block;
+  overflow: visible;
+}
+.coral-mark circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* Growing: each stroke draws on from the centre out, then the polyps (the dots) open. At rest the mark is ungrown
+   and the animations' end states hold it grown, so nothing shows early while an animation waits to start (the
+   polyps' runs on the compositor, which shows the resting state until it does). */
+.coral-mark[data-grow] path {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.05;
+}
+.coral-mark[data-grow] circle {
+  opacity: 0;
+}
+.coral-mark[data-grow="on"] path {
+  animation: coral-grow 1.6s cubic-bezier(0.3, 0, 0.18, 1) var(--d, 0s) both;
+}
+.coral-mark[data-grow="on"] circle {
+  animation: coral-polyp 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) var(--d, 0s) both;
+}
+@keyframes coral-grow {
+  from {
+    stroke-dashoffset: 1.05;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes coral-polyp {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Swaying, as in a current: the whole mark rocks a few degrees, slowly (on the <svg>, so it is composited). */
+.coral-mark[data-sway] {
+  animation: coral-sway 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes coral-sway {
+  from {
+    transform: rotate(-2.5deg) scale(0.995);
+  }
+  to {
+    transform: rotate(3deg) scale(1.012);
+  }
+}
+html[data-perf="low"] .coral-mark[data-sway] {
+  animation: none;
+  will-change: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .coral-mark[data-grow] path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .coral-mark[data-grow] circle {
+    animation: none;
+    opacity: 1;
+  }
+  .coral-mark[data-sway] {
+    animation: none;
+  }
+}
+
+/* A section's coral, as on the endpapers: large, running off a corner, behind the section's content (the section
+   is its own stacking context, so z-index -1 keeps it above the section's ground). */
+.coral-corner {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.coral-corner > div {
+  position: absolute;
+}
+.coral-corner--catalog > div {
+  top: 0;
+  right: 0;
+  width: min(64vw, 780px);
+  color: var(--coral);
+  opacity: 0.16;
+  transform: translate(34%, -32%);
+}
+.coral-corner--reviews > div {
+  bottom: 0;
+  left: 0;
+  width: min(76vw, 900px);
+  color: var(--on-night);
+  opacity: 0.09;
+  transform: translate(-36%, 34%);
+}
+/* The footer's: the endpaper's own mark, printed full strength, its centre where the endpaper has it (a fifth of
+   the way in from the corner, running off both edges). */
+.coral-corner--endpaper > div {
+  right: 0;
+  bottom: 0;
+  width: min(98vw, 1180px);
+  color: var(--endpaper-mark);
+  transform: translate(31.4%, 27.7%);
+}
+
+/* The shelf on a reef: a coral behind the row's right end, there while the shelf shows (it would sit over the tour's
+   artwork). */
+.stage-reef {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.stage-reef[data-on] {
+  opacity: 1;
+}
+/* Hidden, it holds still (paused where it is, so it doesn't jump as it fades). */
+.stage-reef:not([data-on]) .coral-mark {
+  animation-play-state: paused;
+}
+.stage-reef > div {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 86vmin;
+  color: var(--coral);
+  opacity: 0.17;
+  transform: translate(28%, 30%);
+}
+
+/* While the 3D shelf is made ready: the coral grows in the middle of the stage, and goes when the books come. */
+.stage-loader {
+  position: absolute;
+  inset: var(--stage-top) 0 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: var(--coral);
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+.stage-loader[data-done] {
+  opacity: 0;
+}
+.stage-loader .coral-mark {
+  width: 84px;
+  animation: coral-breathe 2.4s ease-in-out 1.6s infinite alternate;
+}
+.stage-loader p {
+  color: var(--ink-soft);
+}
+@keyframes coral-breathe {
+  to {
+    transform: rotate(12deg) scale(1.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-loader .coral-mark {
+    animation: none;
+  }
+}
+
+/* The nav's wordmark: the mark before the name, in coral; it turns an eighth when pointed at. */
+.nav-mark {
+  width: 1.12em;
+  height: 1.12em;
+  color: var(--coral);
+  transition: transform 0.7s var(--ease-out-expo);
+}
+.nav-brand:hover .nav-mark,
+.nav-brand:focus-visible .nav-mark {
+  transform: rotate(45deg);
+}
+
+/* The footer is the endpaper: the page ends as a San Hô book does, on coloured paper with the mark running off its
+   corner. Everything in it takes the paper's colours. */
+.endpaper {
+  --surface: var(--endpaper);
+  --ink: var(--on-endpaper);
+  --rule: var(--on-endpaper);
+  /* Mid-tone paper (and the mark under the type) leaves no room for a softer ink: small type keeps the full ink,
+     above 4.5:1 on the paper and over the mark in every theme. */
+  --ink-soft: var(--on-endpaper);
+  --ink-faint: color-mix(in srgb, var(--on-endpaper) 76%, var(--endpaper));
+  --coral: var(--on-endpaper);
+  --on-coral: var(--endpaper);
+  background: var(--endpaper);
+  color: var(--on-endpaper);
+  isolation: isolate;
+}

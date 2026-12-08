@@ -1,0 +1,146 @@
+/*
+ * How much the 3D shelf asks of the device. A strong laptop gets the full
+ * picture (sharp, anti-aliased, fine soft shadows, big textures); a phone or
+ * a weak laptop a lighter one (fewer pixels, coarser shadows, smaller
+ * textures, less memory) so it keeps moving smoothly. The tier is a first
+ * guess from what the browser says about the device and its GPU; while the
+ * scene runs, its frame times correct it (see BookScene's resolution governor).
+ * `?quality=low|mid|high` forces one, for testing.
+ */
+
+export type QualityTier = "low" | "mid" | "high";
+
+export interface Quality {
+  tier: QualityTier;
+  /** Device pixels per CSS pixel at most, and the least the governor may drop to. */
+  maxDpr: number;
+  minDpr: number;
+  antialias: boolean;
+  powerPreference: WebGLPowerPreference;
+  /** Shadow map size (px) and taps of the soft shadow filter on the backdrop. */
+  shadowMap: number;
+  shadowTaps: number;
+  anisotropy: number;
+  /** Texture sizes (px): a spine's height, a cover's longer side (everyday and sharp), a typeset back's height, a reader page's width. */
+  spine: number;
+  coverSmall: number;
+  coverSharp: number;
+  back: number;
+  page: number;
+  /** How many sharp covers stay loaded at once. */
+  sharpKept: number;
+}
+
+const TIERS: Record<QualityTier, Omit<Quality, "tier" | "maxDpr">> = {
+  high: {
+    minDpr: 1,
+    antialias: true,
+    powerPreference: "high-performance",
+    shadowMap: 2048,
+    shadowTaps: 16,
+    anisotropy: 8,
+    spine: 1024,
+    coverSmall: 360,
+    coverSharp: 1024,
+    back: 1024,
+    page: 1024,
+    sharpKept: 6,
+  },
+  mid: {
+    minDpr: 0.85,
+    antialias: true,
+    powerPreference: "high-performance",
+    shadowMap: 1024,
+    shadowTaps: 12,
+    anisotropy: 4,
+    spine: 768,
+    coverSmall: 320,
+    coverSharp: 1024,
+    back: 768,
+    page: 1024,
+    sharpKept: 4,
+  },
+  low: {
+    minDpr: 0.65,
+    antialias: false,
+    powerPreference: "default",
+    shadowMap: 1024,
+    shadowTaps: 8,
+    anisotropy: 2,
+    spine: 512,
+    coverSmall: 256,
+    coverSharp: 768,
+    back: 640,
+    page: 768,
+    sharpKept: 3,
+  },
+};
+
+/** GPUs known to struggle with a full-screen, high-DPI WebGL scene, and ones that don't. */
+const WEAK_GPU = /swiftshader|llvmpipe|software|mali-[4t]|mali-g(31|51|52|57)|adreno \(tm\) [2-5]\d\d|adreno [2-5]\d\d|powervr|intel.*(hd graphics|gma)|intel\(r\) hd/i;
+const STRONG_GPU = /apple m\d|apple gpu|nvidia|geforce|rtx|radeon (rx|pro)|adreno \(tm\) [7-8]\d\d|adreno [7-8]\d\d|mali-g7[1-9]|mali-g[6-9]\d\d|immortalis|iris xe|arc/i;
+
+function forced(): QualityTier | null {
+  try {
+    const q = new URLSearchParams(window.location.search).get("quality");
+    return q === "low" || q === "mid" || q === "high" ? q : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the GPU calls itself (unmasked where the browser allows). */
+function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  try {
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  } catch {
+    return "";
+  }
+}
+
+function deviceScore() {
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const small = Math.min(window.screen.width, window.screen.height) < 600;
+  const memory = nav.deviceMemory ?? (coarse ? 4 : 8);
+  const cores = nav.hardwareConcurrency || 4;
+  // Memory, cores, and whether it is a phone (a small, dense screen: many pixels to fill on a mobile GPU).
+  let score = 0;
+  score += memory >= 8 ? 2 : memory >= 4 ? 1 : -1;
+  score += cores >= 8 ? 1 : cores <= 4 ? -1 : 0;
+  if (coarse) score -= 1;
+  if (small) score -= 1;
+  if (nav.connection?.saveData) score -= 2;
+  return { score, coarse };
+}
+
+function build(tier: QualityTier, coarse: boolean): Quality {
+  const dpr = window.devicePixelRatio || 1;
+  // Phones have very dense screens: past ~2x the extra pixels cost more than they show.
+  const cap = tier === "high" ? 2 : tier === "mid" ? 1.5 : coarse ? 1.25 : 1;
+  const base = TIERS[tier];
+  return { tier, ...base, maxDpr: Math.max(base.minDpr, Math.min(dpr, cap)) };
+}
+
+const tierOf = (score: number): QualityTier => (score >= 3 ? "high" : score >= 0 ? "mid" : "low");
+
+/** A first guess at the device's tier, before the scene's WebGL context exists (it decides anti-aliasing). */
+export function guessQuality(): Quality {
+  const { score, coarse } = deviceScore();
+  return build(forced() ?? tierOf(score + 1), coarse);
+}
+
+/**
+ * The tier once the GPU can be asked its name: a known-weak GPU (integrated
+ * graphics of a few years ago, an entry-level phone, a software renderer)
+ * comes down, a strong one goes up. Anti-aliasing and power preference stay
+ * as the context was made.
+ */
+export function refineQuality(first: Quality, gl: WebGLRenderingContext | WebGL2RenderingContext): Quality {
+  if (forced()) return first;
+  const { score, coarse } = deviceScore();
+  const gpu = gpuName(gl);
+  const tier = tierOf(score + (STRONG_GPU.test(gpu) ? 2 : 0) - (WEAK_GPU.test(gpu) ? 3 : 0));
+  return { ...build(tier, coarse), antialias: first.antialias, powerPreference: first.powerPreference };
+}
