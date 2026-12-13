@@ -144,6 +144,10 @@ html {
 html[data-palette-scrub] {
   transition: none;
 }
+/* A book carried in from a shelf's page: its colours come in while that shelf is still held up, before it flies. */
+html[data-palette-quick] {
+  transition-duration: 0.35s;
+}
 @media (prefers-reduced-motion: reduce) {
   html {
     transition: none;
@@ -1449,6 +1453,143 @@ html.lenis body {
     transition: none;
   }
 }
+/* The card the books stack on is San Hô's endpaper (`.endpaper`, as the footer is): its coral runs off the bottom
+   right corner, drawn afresh each time the cart opens. */
+.cart-coral {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 112%;
+  color: var(--endpaper-mark);
+  transform: translate(31.4%, 27.7%);
+  pointer-events: none;
+}
+/* What can be done to the book pointed at in the pile, by its right end (placed every frame by the stage). */
+.pile-ctrl {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 45; /* over the stage's canvas (31), under the nav */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Reaches back over the book's end, so the pointer can come across to it without leaving the book. */
+  padding: 10px 10px 10px 14px;
+  margin-left: -6px;
+}
+.pile-btn {
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.4);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.pile-btn:hover,
+.pile-btn:focus-visible {
+  background: var(--ink);
+  color: var(--surface);
+  outline: none;
+}
+/* Asked before a whole book goes out of the cart (lib: ConfirmRemove): beside what was pressed. */
+.confirm-pop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 12px;
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 14px 40px -14px rgb(0 0 0 / 0.35);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  animation: confirm-in 220ms var(--ease-out-expo) both;
+}
+@keyframes confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+.confirm-pop-q {
+  padding: 0 2px 10px;
+  white-space: normal;
+}
+.confirm-pop-acts {
+  display: flex;
+  gap: 8px;
+}
+.confirm-pop-acts button {
+  flex: 1;
+  padding: 7px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  white-space: nowrap;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+/* Taking them out is what this asks about: in coral (what you act on), the way to keep them plain. */
+.confirm-pop-acts .confirm-pop-yes {
+  border-color: var(--coral);
+  background: var(--coral);
+  color: var(--on-coral);
+}
+.confirm-pop-acts button:hover,
+.confirm-pop-acts button:focus-visible {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm-pop {
+    animation: none;
+  }
+}
+/* A copy of a book on its way into the cart (lib/cartFlight.ts): its cover, with a hardcover's hinge and a shadow. */
+.cart-flyer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  overflow: hidden;
+  border-radius: 2px 4px 4px 2px;
+  box-shadow:
+    0 14px 28px -12px rgb(0 0 0 / 0.5),
+    0 2px 6px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.cart-flyer > canvas,
+.cart-flyer > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cart-flyer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 3px 0 4px -2px rgb(0 0 0 / 0.35),
+    inset -1px 0 0 rgb(255 255 255 / 0.25);
+}
 
 /* ------------------------------------------------------------------ */
 /* Tìm sách: search, filters, sorting, and the books that match        */
@@ -2082,17 +2223,62 @@ html[data-perf="low"] .backdrop-img {
   opacity: 0.94;
 }
 
-/* A book page's artwork caption: white over dark artwork, ink over light (measured when the picture loads). */
-.panel-caption {
-  transition: color 300ms ease;
+/* Small labels over artwork and the 3D books (the bottom bars, the artworks' captions, a featured book's shelf): a
+   frosted chip of the page's own colours — its ink on its surface, whatever the theme or the book's colours — so they
+   read over dark art and light alike. Over the bare page it melts into it. */
+.art-label {
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow: 0 4px 14px -8px rgb(0 0 0 / 0.35);
 }
-.panel-caption[data-tone="white"] {
-  color: rgb(255 255 255 / 0.9);
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+/* Holding the price pill: the chip hugs it on the right. */
+.art-label[data-pill] {
+  padding: 4px 4px 4px 12px;
 }
-.panel-caption[data-tone="ink"] {
-  color: rgb(25 23 21 / 0.86);
-  text-shadow: 0 0 6px rgb(255 255 255 / 0.45);
+
+/* The buy control's price and "added" in one place (stacked): the pill keeps the price's size whichever shows. */
+.bar-slot {
+  display: inline-grid;
+  align-items: center;
+}
+.bar-slot > * {
+  grid-area: 1 / 1;
+  transition: opacity 200ms ease;
+}
+.bar-added {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  justify-self: end;
+  min-width: 100%;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--on-coral);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+}
+.bar-slot[data-added] .bar-price {
+  opacity: 0;
+}
+.bar-slot[data-added] .bar-added {
+  opacity: 1;
+}
+/* "× 1 ▾": how many copies [+] adds. */
+.bar-qty {
+  gap: 4px;
+  padding-right: 6px;
+}
+.bar-qty .qty-menu-value {
+  min-width: 2ch; /* 1 to 10 in the same width */
+  text-align: right;
 }
 
 /* The quantity picker (book page rows, cart lines): the number and a caret; its list takes the colours of where
@@ -2205,32 +2391,42 @@ html[data-perf="low"] .backdrop-img {
 }
 
 /* ------------------------------------------------------------------ */
-/* San hô: the coral mark (CoralMark.tsx) and where it grows          */
+/* The reef's marks: the San Hô coral and each shelf's creature       */
+/* (MotifMark.tsx, lib/motifs.ts), and where they grow                */
 /* ------------------------------------------------------------------ */
 
-.coral-mark {
+.motif-mark {
   display: block;
   overflow: visible;
 }
-.coral-mark circle {
+.motif-mark circle {
   transform-box: fill-box;
   transform-origin: center;
 }
 /* Growing: each stroke draws on from the centre out, then the polyps (the dots) open. At rest the mark is ungrown
    and the animations' end states hold it grown, so nothing shows early while an animation waits to start (the
    polyps' runs on the compositor, which shows the resting state until it does). */
-.coral-mark[data-grow] path {
+.motif-mark[data-grow] path {
   stroke-dasharray: 1 2;
   stroke-dashoffset: 1.05;
 }
-.coral-mark[data-grow] circle {
+.motif-mark[data-grow] circle {
   opacity: 0;
 }
-.coral-mark[data-grow="on"] path {
-  animation: coral-grow 1.6s cubic-bezier(0.3, 0, 0.18, 1) var(--d, 0s) both;
+/* `--grow-delay` (on any ancestor) holds a whole mark back, e.g. one starfish after another. */
+.motif-mark[data-grow="on"] path {
+  animation: coral-grow 1.6s cubic-bezier(0.3, 0, 0.18, 1) calc(var(--d, 0s) + var(--grow-delay, 0s)) both;
 }
-.coral-mark[data-grow="on"] circle {
-  animation: coral-polyp 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) var(--d, 0s) both;
+.motif-mark[data-grow="on"] circle {
+  animation: coral-polyp 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--d, 0s) + var(--grow-delay, 0s)) both;
+}
+/* Drawn again (pointed at: MotifMark's `redrawOnHover`): the same strokes in the same order, at once (whatever held
+   it back the first time) and a little quicker. */
+.motif-mark[data-grow="again"] path {
+  animation: coral-grow 1.2s cubic-bezier(0.3, 0, 0.18, 1) calc(var(--d, 0s) * 0.75) both;
+}
+.motif-mark[data-grow="again"] circle {
+  animation: coral-polyp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--d, 0s) * 0.75) both;
 }
 @keyframes coral-grow {
   from {
@@ -2251,7 +2447,7 @@ html[data-perf="low"] .backdrop-img {
   }
 }
 /* Swaying, as in a current: the whole mark rocks a few degrees, slowly (on the <svg>, so it is composited). */
-.coral-mark[data-sway] {
+.motif-mark[data-sway] {
   animation: coral-sway 18s ease-in-out infinite alternate;
   will-change: transform;
 }
@@ -2263,20 +2459,20 @@ html[data-perf="low"] .backdrop-img {
     transform: rotate(3deg) scale(1.012);
   }
 }
-html[data-perf="low"] .coral-mark[data-sway] {
+html[data-perf="low"] .motif-mark[data-sway] {
   animation: none;
   will-change: auto;
 }
 @media (prefers-reduced-motion: reduce) {
-  .coral-mark[data-grow] path {
+  .motif-mark[data-grow] path {
     animation: none;
     stroke-dashoffset: 0;
   }
-  .coral-mark[data-grow] circle {
+  .motif-mark[data-grow] circle {
     animation: none;
     opacity: 1;
   }
-  .coral-mark[data-sway] {
+  .motif-mark[data-sway] {
     animation: none;
   }
 }
@@ -2333,8 +2529,10 @@ html[data-perf="low"] .coral-mark[data-sway] {
 .stage-reef[data-on] {
   opacity: 1;
 }
-/* Hidden, it holds still (paused where it is, so it doesn't jump as it fades). */
-.stage-reef:not([data-on]) .coral-mark {
+/* Hidden, it holds still (paused where it is, so it doesn't jump as it fades); so does a creature giving way to
+   another. */
+.stage-reef:not([data-on]) .motif-mark,
+.stage-reef > div:not([data-active]) .motif-mark {
   animation-play-state: paused;
 }
 .stage-reef > div {
@@ -2343,8 +2541,12 @@ html[data-perf="low"] .coral-mark[data-sway] {
   bottom: 0;
   width: 86vmin;
   color: var(--coral);
-  opacity: 0.17;
+  opacity: 0;
   transform: translate(28%, 30%);
+  transition: opacity 0.9s ease;
+}
+.stage-reef > div[data-active] {
+  opacity: 0.17;
 }
 
 /* While the 3D shelf is made ready: the coral grows in the middle of the stage, and goes when the books come. */
@@ -2363,7 +2565,7 @@ html[data-perf="low"] .coral-mark[data-sway] {
 .stage-loader[data-done] {
   opacity: 0;
 }
-.stage-loader .coral-mark {
+.stage-loader .motif-mark {
   width: 84px;
   animation: coral-breathe 2.4s ease-in-out 1.6s infinite alternate;
 }
@@ -2376,7 +2578,7 @@ html[data-perf="low"] .coral-mark[data-sway] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage-loader .coral-mark {
+  .stage-loader .motif-mark {
     animation: none;
   }
 }
@@ -2408,4 +2610,2297 @@ html[data-perf="low"] .coral-mark[data-sway] {
   background: var(--endpaper);
   color: var(--on-endpaper);
   isolation: isolate;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tủ sách: the shelves and their pages (/tu-sach, /tu-sach/<slug>).  */
+/* Each shelf is a creature of the reef (lib/sanho/shelves.ts): its   */
+/* page opens in the creature's own water, and its books wear it.     */
+/* ------------------------------------------------------------------ */
+
+/* The creatures' colours on the page's own ground, sand or the night sea (for marks, never for type). */
+:root,
+[data-theme="morning"],
+[data-theme="color"] {
+  --mark-gioi: #5b2d86;
+  --mark-van-hoc: #34446a;
+  --mark-phi-hu-cau: #8f3d1c;
+  --mark-thieu-nhi: #d4572a;
+  --mark-song-ngu: #11535c;
+  --mark-bach-khoa: #a3385f;
+}
+[data-theme="night"] {
+  --mark-gioi: #b997dd;
+  --mark-van-hoc: #a8b6d8;
+  --mark-phi-hu-cau: #d98a5e;
+  --mark-thieu-nhi: #f0a24e;
+  --mark-song-ngu: #5db7b4;
+  --mark-bach-khoa: #f08aa6;
+}
+
+/* Each shelf's water (its page's opening, `--hero-*`) and its mark. Ink and soft ink are above 6:1 on the water. */
+[data-shelf] {
+  --shelf-mark: var(--coral);
+}
+[data-shelf="gioi"] {
+  --shelf-mark: var(--mark-gioi);
+  --gioi-violet: #5b2d86;
+  --gioi-white: #faf7f0;
+  --gioi-green: #3f8f4e;
+  /* The suffragettes' colours: violet, white and green. */
+  --hero-bg: #4a2a6b;
+  --hero-ink: #f8f3ec;
+  --hero-soft: #ddd0ea;
+  --hero-mark: #f8f3ec;
+  --hero-mark-2: #9ccc8f;
+}
+[data-shelf="van-hoc"] {
+  --shelf-mark: var(--mark-van-hoc);
+  /* Nacre: pearl white with its rose, lilac and sea-green sheen. */
+  --hero-bg: #efe8e3;
+  --hero-ink: #1d2433;
+  --hero-soft: #474f61;
+  --hero-mark: #34446a;
+  --hero-mark-2: #8c9ac0;
+  --nacre: radial-gradient(70% 65% at 70% 58%, #fbf7f2 0%, #f1e4e4 26%, #e4e1ef 46%, #dcebe8 66%, #efe8e3 88%);
+  --sheen-1: #f6cfd6;
+  --sheen-2: #d5d0f2;
+  --sheen-3: #c6ece3;
+  --sheen-4: #faecd2;
+}
+[data-shelf="phi-hu-cau"] {
+  --shelf-mark: var(--mark-phi-hu-cau);
+  /* A natural history plate: graph paper and sepia. */
+  --hero-bg: #f3ede1;
+  --hero-ink: #2a2017;
+  --hero-soft: #5c4f3d;
+  --hero-mark: #8f3d1c;
+  --hero-grid: rgb(143 61 28 / 0.13);
+  --hero-grid-fine: rgb(143 61 28 / 0.06);
+}
+[data-shelf="thieu-nhi"] {
+  --shelf-mark: var(--mark-thieu-nhi);
+  /* A sunny tide pool. */
+  --hero-bg: #f9d77e;
+  --hero-ink: #2a1a0b;
+  --hero-soft: #5c4428;
+  --hero-mark: #c94a1f;
+  --hero-mark-2: #b8336a;
+  --hero-mark-3: #1b7f86;
+  --hero-mark-4: #6a4c93;
+  --pool-light: rgb(255 255 255 / 0.32);
+  --pool-ripple: rgb(255 255 255 / 0.16);
+}
+[data-shelf="song-ngu"] {
+  --shelf-mark: var(--mark-song-ngu);
+  /* Two waters side by side: each fish takes the other's colour as it crosses. */
+  --hero-bg: #11535c;
+  --hero-ink: #f6efe6;
+  --hero-soft: #c9dcdc;
+  --hero-bg-2: #f6ece2;
+  --hero-ink-2: #11535c;
+  --hero-soft-2: #3f6f75;
+  --hero-mark: #f6ece2;
+  --hero-mark-2: #11535c;
+}
+[data-shelf="bach-khoa"] {
+  --shelf-mark: var(--mark-bach-khoa);
+  /* A diagram drawn in chalk on the deep sea. */
+  --hero-bg: #13314a;
+  --hero-ink: #f4ede3;
+  --hero-soft: #b3c2cc;
+  --hero-mark: #f4a08c;
+  --hero-line: rgb(244 237 227 / 0.5);
+}
+[data-theme="night"] [data-shelf="gioi"] {
+  --hero-bg: #2a1740;
+  --hero-ink: #f1e9f6;
+  --hero-soft: #cbbbd9;
+  --hero-mark: #efe7f3;
+  --hero-mark-2: #86bd7b;
+}
+[data-theme="night"] [data-shelf="van-hoc"] {
+  --hero-bg: #171c26;
+  --hero-ink: #ece7ef;
+  --hero-soft: #b2b7c6;
+  --hero-mark: #b9c5e3;
+  --hero-mark-2: #6d7aa0;
+  --nacre: radial-gradient(70% 65% at 70% 58%, #2a2a3a 0%, #262033 26%, #1d2433 46%, #172a2d 66%, #171c26 88%);
+  --sheen-1: #5a3a4a;
+  --sheen-2: #3d3a66;
+  --sheen-3: #2d5552;
+  --sheen-4: #5a4b33;
+}
+[data-theme="night"] [data-shelf="phi-hu-cau"] {
+  --hero-bg: #1a1510;
+  --hero-ink: #f0e5d6;
+  --hero-soft: #bfae96;
+  --hero-mark: #e0915f;
+  --hero-grid: rgb(224 145 95 / 0.12);
+  --hero-grid-fine: rgb(224 145 95 / 0.05);
+}
+[data-theme="night"] [data-shelf="thieu-nhi"] {
+  --hero-bg: #2b2210;
+  --hero-ink: #f8ead0;
+  --hero-soft: #d1bf9c;
+  --hero-mark: #f07a4a;
+  --hero-mark-2: #ef6f9a;
+  --hero-mark-3: #4fc0c0;
+  --hero-mark-4: #a68ad6;
+  --pool-light: rgb(255 236 200 / 0.07);
+  --pool-ripple: rgb(255 236 200 / 0.045);
+}
+[data-theme="night"] [data-shelf="song-ngu"] {
+  --hero-bg: #0c3d44;
+  --hero-ink: #f0e8de;
+  --hero-soft: #b9d0d0;
+  --hero-bg-2: #2a1f1b;
+  --hero-ink-2: #e8dfd4;
+  --hero-soft-2: #c4b6a8;
+  --hero-mark: #f0e8de;
+  --hero-mark-2: #5db7b4;
+}
+[data-theme="night"] [data-shelf="bach-khoa"] {
+  --hero-bg: #0b1f2f;
+  --hero-ink: #efe7dc;
+  --hero-soft: #9fb1bd;
+  --hero-mark: #f39a86;
+  --hero-line: rgb(239 231 220 / 0.45);
+}
+
+/* The page. */
+.shelf {
+  min-height: 100svh;
+  background: var(--surface);
+  color: var(--ink);
+}
+.shelf-head {
+  padding: 0 8px;
+}
+.shelf-pad {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+@media (min-width: 768px) {
+  .shelf-head,
+  .shelf-pad {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+.shelf-head .nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.shelf-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+/* Small, a mark needs a bolder line to read. */
+.shelf-tab-mark {
+  width: 1.45em;
+  height: 1.45em;
+  color: var(--shelf-mark);
+  stroke-width: 0.13;
+}
+.shelf-tab[aria-current="page"] .shelf-tab-mark {
+  color: currentColor;
+}
+
+/* The opening: the shelf's name over its water, the creature beside it. */
+.shelf-hero {
+  position: relative;
+  display: grid;
+  gap: 28px;
+  padding-top: 28px;
+  padding-bottom: 32px;
+  background: var(--hero-bg);
+  color: var(--hero-ink);
+  overflow: hidden;
+  isolation: isolate;
+  --surface: var(--hero-bg);
+  --ink: var(--hero-ink);
+  --ink-soft: var(--hero-soft);
+  --rule: var(--hero-ink);
+}
+@media (min-width: 900px) {
+  .shelf-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    align-items: end;
+    min-height: min(calc(100svh - 84px), 940px);
+    padding-top: 40px;
+    padding-bottom: 44px;
+  }
+}
+.shelf-hero-text {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 16px;
+  align-content: end;
+}
+.shelf-hero .t-label {
+  color: var(--hero-soft);
+}
+.shelf-title {
+  font-size: clamp(58px, 9vw, 150px);
+  font-weight: 300;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+  text-wrap: balance;
+}
+.shelf-tagline {
+  max-width: 24ch;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: clamp(24px, 2.5vw, 36px);
+  line-height: 1.12;
+  font-stretch: 88%;
+  font-variation-settings: "wdth" 88;
+  text-wrap: balance;
+}
+.shelf-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 22px;
+  margin-top: 8px;
+}
+.shelf-hero .pill {
+  --pill-hover-ink: var(--hero-bg);
+}
+.shelf-art {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 72svh, 760px);
+  aspect-ratio: 1;
+}
+@media (max-width: 899px) {
+  .shelf-art {
+    width: min(100%, 560px);
+    order: -1;
+  }
+}
+.shelf-art .motif-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Giới: two seahorses face to face, white and green on violet, rising and sinking as seahorses do. */
+.art-seahorse > div {
+  position: absolute;
+  top: 8%;
+  width: 66%;
+  aspect-ratio: 1;
+  animation: art-bob 7s ease-in-out infinite alternate;
+}
+.art-seahorse > div:first-child {
+  left: -7%;
+  color: var(--hero-mark);
+}
+.art-seahorse > div:last-child {
+  right: -7%;
+  top: 18%;
+  color: var(--hero-mark-2);
+  animation-delay: -3.5s;
+  --grow-delay: 0.35s;
+}
+.art-seahorse > div:last-child .motif-mark {
+  transform: scaleX(-1);
+}
+@keyframes art-bob {
+  from {
+    translate: 0 -2.5%;
+  }
+  to {
+    translate: 0 2.5%;
+  }
+}
+
+/* Văn học: the pearl in nacre, its layers laid one over another, out from the grain. */
+[data-shelf="van-hoc"] .shelf-hero {
+  background: var(--nacre), var(--hero-bg);
+}
+.art-pearl .nacre-sheen {
+  position: absolute;
+  left: 50%;
+  top: 59%;
+  width: 50%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--sheen-1), var(--sheen-2), var(--sheen-3), var(--sheen-4), var(--sheen-1));
+  filter: blur(22px);
+  animation: nacre-turn 26s linear infinite;
+}
+@keyframes nacre-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+.art-pearl > .motif-mark {
+  color: var(--hero-mark);
+}
+
+/* Phi hư cấu: the nautilus as a figure on graph paper, its parts numbered. */
+[data-shelf="phi-hu-cau"] .shelf-hero {
+  background-color: var(--hero-bg);
+  background-image:
+    linear-gradient(var(--hero-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hero-grid) 1px, transparent 1px),
+    linear-gradient(var(--hero-grid-fine) 1px, transparent 1px), linear-gradient(90deg, var(--hero-grid-fine) 1px, transparent 1px);
+  background-size:
+    60px 60px,
+    60px 60px,
+    12px 12px,
+    12px 12px;
+  background-position: -1px -1px;
+}
+.art-nautilus {
+  display: grid;
+  align-content: start;
+  aspect-ratio: auto;
+}
+.art-nautilus .art-box {
+  position: relative;
+  aspect-ratio: 1;
+  color: var(--hero-mark);
+}
+.art-nautilus .art-box > .motif-mark {
+  inset: 9%;
+  width: 82%;
+  height: 82%;
+}
+.art-callouts {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  color: var(--hero-ink);
+}
+.art-callouts line {
+  stroke: currentColor;
+  stroke-width: 0.004;
+  stroke-dasharray: 0.012 0.01;
+}
+.art-callouts circle {
+  fill: var(--hero-bg);
+  stroke: currentColor;
+  stroke-width: 0.005;
+}
+.art-callouts text {
+  font-family: var(--font-mono);
+  font-size: 0.052px;
+  font-weight: 500;
+  fill: currentColor;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.art-legend {
+  display: grid;
+  gap: 4px 18px;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.3;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: center;
+}
+.art-legend li {
+  display: flex;
+  gap: 0.6em;
+}
+.art-caption {
+  margin-top: 10px;
+  text-align: center;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--hero-soft);
+}
+.art-nautilus .art-box > .motif-mark[data-grow="on"] path {
+  /* Slower than the coral: a shell is built over years. */
+  animation-duration: 2.2s;
+}
+
+/* Thiếu nhi: starfish in a tide pool, each its own colour, each wriggling a little. */
+[data-shelf="thieu-nhi"] .shelf-hero {
+  background:
+    radial-gradient(60% 50% at 72% 52%, var(--pool-light), transparent 70%),
+    repeating-radial-gradient(circle at 70% 55%, transparent 0 34px, var(--pool-ripple) 34px 36px),
+    var(--hero-bg);
+}
+.art-starfish > div {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+.art-starfish > div > .motif-mark {
+  animation: starfish-wriggle var(--t, 9s) ease-in-out infinite alternate;
+  rotate: var(--r, 0deg);
+}
+@keyframes starfish-wriggle {
+  from {
+    transform: rotate(-5deg) scale(0.98);
+  }
+  to {
+    transform: rotate(6deg) scale(1.02);
+  }
+}
+
+/* Song ngữ: the opening in two waters, Vietnamese on one, English on the other, and between them the fish going
+   round, each taking the colour of the water it swims into. */
+.shelf-hero--split {
+  padding: 0;
+  gap: 0;
+  background: var(--hero-bg-2);
+}
+.shelf-hero--split > .shelf-hero-text {
+  padding-top: 32px;
+  padding-bottom: 36px;
+  background: var(--hero-bg);
+}
+.shelf-hero--split > .shelf-hero-text + .shelf-hero-text {
+  --ink: var(--hero-ink-2);
+  --ink-soft: var(--hero-soft-2);
+  background: var(--hero-bg-2);
+  color: var(--hero-ink-2);
+}
+.shelf-hero--split > .shelf-hero-text + .shelf-hero-text .t-label {
+  color: var(--hero-soft-2);
+}
+.shelf-hero--split > .shelf-hero-text + .shelf-hero-text .pill {
+  --pill-hover-ink: var(--hero-bg-2);
+}
+@media (min-width: 900px) {
+  .shelf-hero--split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .shelf-hero--split > .shelf-hero-text {
+    padding-top: 40px;
+    padding-bottom: 44px;
+    padding-right: max(19%, 140px);
+  }
+  .shelf-hero--split > .shelf-hero-text + .shelf-hero-text {
+    padding-left: max(19%, 140px);
+    padding-right: 16px;
+    text-align: right;
+    justify-items: end;
+  }
+}
+.art-fish {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 46%;
+  width: min(34vw, 60svh, 520px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.art-fish > div {
+  position: absolute;
+  inset: 0;
+}
+/* Each copy of the fish shows in one water only, drawn in the other water's colour. */
+.art-fish > div:first-child {
+  color: var(--hero-mark);
+  clip-path: inset(0 50% 0 0);
+}
+.art-fish > div:last-child {
+  color: var(--hero-mark-2);
+  clip-path: inset(0 0 0 50%);
+}
+.art-fish .motif-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: fish-round 48s linear infinite;
+}
+@keyframes fish-round {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@media (max-width: 899px) {
+  /* Stacked, the waters meet across the page, at the fish. */
+  .art-fish {
+    position: relative;
+    left: auto;
+    top: auto;
+    translate: none;
+    width: 100%;
+    height: min(76vw, 420px);
+    aspect-ratio: auto;
+    order: 1;
+    background: linear-gradient(180deg, var(--hero-bg) 50%, var(--hero-bg-2) 50%);
+  }
+  .art-fish > div:first-child {
+    clip-path: inset(0 0 50% 0);
+  }
+  .art-fish > div:last-child {
+    clip-path: inset(50% 0 0 0);
+  }
+  .shelf-hero--split > .shelf-hero-text + .shelf-hero-text {
+    order: 2;
+  }
+}
+
+/* Bách khoa: the octopus as a diagram, each arm reaching for a book. */
+[data-shelf="bach-khoa"] .shelf-hero {
+  background:
+    radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.09) 1px, transparent 1.5px) 0 0 / 22px 22px,
+    var(--hero-bg);
+}
+.art-octopus .art-box {
+  position: absolute;
+  inset: 0;
+}
+.art-octopus .art-box > .motif-mark {
+  left: 12%;
+  top: 0;
+  width: 76%;
+  height: 76%;
+  color: var(--hero-mark);
+}
+.art-octopus .art-callouts line {
+  stroke: var(--hero-line);
+  stroke-dasharray: none;
+  stroke-width: 0.005;
+}
+.arm-label {
+  position: absolute;
+  translate: var(--tx, -50%) var(--ty, -50%);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--hero-ink);
+}
+a.arm-label {
+  text-decoration: underline;
+  text-decoration-color: var(--hero-line);
+  text-underline-offset: 3px;
+}
+a.arm-label:hover {
+  text-decoration-color: currentColor;
+}
+.arm-label[data-free] {
+  color: var(--hero-soft);
+  font-style: italic;
+}
+.arm-list {
+  display: none;
+}
+@media (max-width: 639px) {
+  .art-octopus .arm-label {
+    display: none;
+  }
+  .arm-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+  }
+  .arm-list a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* "Vì sao là …?": the meaning, set as a book page's copy (label column, then text). */
+.shelf-why {
+  display: grid;
+  gap: 18px 32px;
+  margin-top: 72px;
+}
+@media (min-width: 900px) {
+  .shelf-why {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+    margin-top: 112px;
+  }
+}
+.shelf-why h2 {
+  font-size: clamp(38px, 4.6vw, 68px);
+  font-weight: 300;
+  line-height: 0.98;
+}
+.shelf-why-mark {
+  width: clamp(88px, 12vw, 168px);
+  margin-top: 22px;
+  color: var(--shelf-mark);
+}
+.shelf-why-body {
+  display: grid;
+  gap: 14px;
+  font-size: 17px;
+  line-height: 1.5;
+}
+.shelf-why-body > p + p {
+  text-indent: 1.5em;
+}
+.shelf-why-body > h2 + p::first-letter,
+.shelf-why-body > div + p::first-letter {
+  font-family: var(--font-serif);
+  font-size: 3.1em;
+  line-height: 0.8;
+  float: left;
+  margin: 0.06em 0.08em 0 0;
+}
+.shelf-why--two {
+  grid-template-columns: none;
+}
+@media (min-width: 900px) {
+  .shelf-why--two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.shelf-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 8px;
+}
+.shelf-swatches li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.shelf-swatches i {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.shelf-note {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* The shelf's books. */
+.shelf-section {
+  margin-top: 104px;
+}
+@media (min-width: 900px) {
+  .shelf-section {
+    margin-top: 144px;
+  }
+}
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 36px 12px;
+  margin-top: 22px;
+}
+@media (min-width: 640px) {
+  .shelf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 44px 16px;
+  }
+}
+@media (min-width: 1024px) {
+  .shelf-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1440px) {
+  .shelf-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.shelf-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.shelf-card-cover {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--shelf-mark) 10%, var(--surface));
+}
+.shelf-card-cover img {
+  padding: 11% 13% 13%;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.24));
+  transition: transform 0.6s var(--ease-out-expo);
+}
+.shelf-card:hover .shelf-card-cover img,
+.shelf-card:focus-visible .shelf-card-cover img {
+  transform: translateY(-5px) rotate(-1.2deg);
+}
+.shelf-card-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  color: var(--shelf-mark);
+}
+.shelf-card-badge .motif-mark {
+  stroke-width: 0.11;
+}
+.shelf-card-title {
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 380;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.shelf-card:hover .shelf-card-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.shelf-card-sub {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+.shelf-card .price {
+  margin-top: 2px;
+}
+.shelf-card-status {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* Under the shelves' pages' sticky bar: what an anchor scrolls to stops just below it (HeadHeight.tsx measures it). */
+.shelf [id] {
+  scroll-margin-top: calc(var(--shelf-head-h, 72px) + 12px);
+}
+
+/* ------------------------------------------------------------------ */
+/* A 3D shelf on a page (BookShelf.tsx): the home page's "Toàn bộ tủ   */
+/* sách" in a block of its own — the title strip, the row, the bar     */
+/* ------------------------------------------------------------------ */
+
+.bookshelf {
+  /* The title strip, as tall as the home page's under its nav. */
+  --bs-strip: 60px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  touch-action: pan-y;
+  /* As much of the screen as is left under the page's bar and the label over the shelf. */
+  height: clamp(480px, calc(100svh - var(--shelf-head-h, 72px) - 56px), 900px);
+}
+@media (min-width: 768px) {
+  .bookshelf {
+    --bs-strip: 80px;
+  }
+}
+@media (min-width: 1280px) {
+  .bookshelf {
+    --bs-strip: 92px;
+  }
+}
+/* A page of several shelves: each with its heading on screen too. */
+.bookshelf[data-compact] {
+  height: clamp(440px, calc(100svh - var(--shelf-head-h, 72px) - 190px), 760px);
+}
+.bookshelf-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--bs-strip);
+}
+/* The titles come in once their fonts have (the strip holds them hidden till then). */
+.bookshelf-strip > div {
+  transition:
+    opacity 1.2s ease,
+    visibility 1.2s;
+}
+.bookshelf[data-empty] .bookshelf-strip > * {
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+/* Each scene's canvas is made in the host (BookShelf.tsx); the books come in once the first covers have. */
+.bookshelf-gl,
+.bookshelf-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bookshelf-canvas {
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+.bookshelf[data-ready] .bookshelf-canvas {
+  opacity: 1;
+}
+.bookshelf .stage-loader,
+.bookshelf .shelf-empty {
+  inset: var(--bs-strip) 0 0 0;
+}
+.bookshelf .stage-loader[data-done] {
+  visibility: hidden;
+  transition:
+    opacity 0.6s ease,
+    visibility 0s 0.6s;
+}
+/* The row as a list for the keyboard: its outline shows where the focus is. */
+.bookshelf-listbox {
+  position: absolute;
+  inset: var(--bs-strip) 16px 48px;
+  border-radius: 12px;
+  pointer-events: none;
+  outline: none;
+}
+.bookshelf-listbox:focus-visible {
+  outline: 1px solid var(--coral);
+}
+/* The home page's bottom bar, at the foot of the block: it slides in once the books are there. */
+.bookshelf-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 8px 12px;
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (min-width: 768px) {
+  .bookshelf-bar {
+    padding: 0 16px 16px;
+  }
+}
+.bookshelf:not([data-ready]) .bookshelf-bar,
+.bookshelf[data-empty] .bookshelf-bar {
+  transform: translateY(calc(100% + 24px));
+}
+/* Every shelf's page: each shelf's heading (its creature, its name, to its page) over its 3D shelf. */
+@media (min-width: 900px) {
+  .reef-entry--head {
+    grid-template-columns: 132px minmax(0, 1fr) auto;
+  }
+}
+.reef-shelves > li {
+  padding-bottom: 12px;
+}
+
+/* The other shelves, the rest of the reef (ReefRow.tsx), read as the site's other lists are: a row per shelf on
+   dotted rules — its creature, its count over its name in the display serif, its line, the way in. Pointed at, the
+   row takes on the creature's water from the left (as a review card wipes in), the creature turns and draws itself
+   again, the name steps in and "Vào tủ sách" types itself in (as an edition's "— thêm vào giỏ" does). */
+.reef-row {
+  margin-top: 18px;
+}
+.reef-row > li {
+  border-top: 1px dotted color-mix(in srgb, var(--rule) 45%, transparent);
+}
+.reef-row > li:last-child {
+  border-bottom: 1px dotted color-mix(in srgb, var(--rule) 45%, transparent);
+}
+/* The row reaches 8px into the gutters (its content stays on the grid), so its water bleeds past the rules and the
+   focus ring rounds the water evenly. */
+.reef-line {
+  --reef-mark: var(--shelf-mark);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark head go"
+    "mark line go";
+  gap: 6px 14px;
+  align-items: center;
+  margin-inline: -8px;
+  padding: 14px 8px 16px;
+}
+/* "Màu sách" dresses the home page in a book's colours, into which the creatures' own (made for sand and the night
+   sea) can sink out of sight: there each is drawn in the page's ink with a trace of its own colour (3:1 or more on any
+   book's page), and its water is that. */
+[data-theme="color"] .reef-row--book-colours .reef-line {
+  --reef-mark: color-mix(in oklab, var(--shelf-mark) 25%, var(--ink));
+}
+.reef-line::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--reef-mark) 14%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.7s var(--ease-out-expo);
+}
+.reef-line-mark {
+  grid-area: mark;
+  width: 100%;
+  color: var(--reef-mark);
+  transition: transform 0.7s var(--ease-out-expo);
+}
+.reef-line-head {
+  grid-area: head;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.reef-line-name {
+  font-size: 32px;
+  font-weight: 300;
+  line-height: 0.95;
+  transition: transform 0.7s var(--ease-out-expo);
+}
+.reef-line-tagline {
+  grid-area: line;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-stretch: 88%;
+  font-variation-settings: "wdth" 88;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+.reef-line-go {
+  grid-area: go;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: transform 0.7s var(--ease-out-expo);
+}
+.reef-line-go-text {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+@media (min-width: 900px) {
+  .reef-line {
+    grid-template-columns: 52px minmax(0, 1fr) minmax(0, 0.9fr) 9.5rem;
+    grid-template-areas: "mark head line go";
+    column-gap: 28px;
+    padding: 18px 8px;
+  }
+  .reef-line-name {
+    font-size: clamp(34px, 3.2vw, 48px);
+  }
+  .reef-line-tagline {
+    font-size: 19px;
+  }
+  .reef-line-go {
+    justify-self: end;
+  }
+}
+@media (hover: hover) {
+  .reef-line:hover::before {
+    transform: scaleX(1);
+  }
+  .reef-line:hover .reef-line-mark {
+    transform: rotate(-10deg) scale(1.06);
+  }
+  .reef-line:hover .reef-line-name {
+    transform: translateX(10px);
+  }
+  .reef-line:hover .reef-line-go {
+    transform: translateX(4px);
+  }
+}
+.reef-line:focus-visible::before {
+  transform: scaleX(1);
+}
+/* "Vào tủ sách" only where the row keeps a column for it: narrower, it would squeeze the name and its line. */
+@media (min-width: 900px) {
+  .reef-line:focus-visible .reef-line-go-text {
+    max-width: 24ch;
+  }
+}
+@media (hover: hover) and (min-width: 900px) {
+  .reef-line:hover .reef-line-go-text {
+    animation: fmt-type 700ms steps(12) forwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reef-line::before {
+    transform: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  .reef-line:hover::before,
+  .reef-line:focus-visible::before {
+    opacity: 1;
+  }
+  .reef-line .reef-line-mark,
+  .reef-line .reef-line-name,
+  .reef-line .reef-line-go {
+    transform: none !important;
+    transition: none;
+  }
+  .reef-line-go-text {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 900px) {
+  .reef-line-go-text {
+    max-width: none;
+  }
+}
+
+/* /tu-sach: the whole reef — the coral in the middle, the six creatures round it. */
+.reef-hero {
+  --hero-bg: var(--surface);
+  --hero-ink: var(--ink);
+  --hero-soft: var(--ink-soft);
+}
+.reef-hero .shelf-tagline {
+  max-width: 32ch;
+  font-size: clamp(22px, 2vw, 30px);
+}
+.reef-ring {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 76svh, 760px);
+  aspect-ratio: 1;
+}
+.reef-ring-coral {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36%;
+  translate: -50% -50%;
+  color: var(--coral);
+}
+.reef-ring-coral .motif-mark {
+  width: 100%;
+}
+.reef-ring-item {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 24%;
+  translate: -50% -42%;
+  text-align: center;
+}
+.reef-ring-item .motif-mark {
+  width: 62%;
+  color: var(--shelf-mark);
+  transition: transform 0.6s var(--ease-out-expo);
+}
+.reef-ring-item:hover .motif-mark,
+.reef-ring-item:focus-visible .motif-mark {
+  transform: scale(1.08) rotate(-6deg);
+}
+.reef-ring-item span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.reef-ring-item:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.reef-list > li {
+  border-top: 1px dotted color-mix(in srgb, var(--rule) 45%, transparent);
+}
+.reef-list > li:last-child {
+  border-bottom: 1px dotted color-mix(in srgb, var(--rule) 45%, transparent);
+}
+.reef-entry {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: center;
+  padding: 18px 0;
+}
+@media (min-width: 900px) {
+  .reef-entry {
+    grid-template-columns: 132px minmax(0, 1fr) minmax(0, 36%) 96px;
+    gap: 24px;
+    padding: 26px 0;
+  }
+}
+.reef-entry > .motif-mark {
+  width: 100%;
+  color: var(--shelf-mark);
+}
+.reef-entry-name {
+  font-size: clamp(40px, 5vw, 76px);
+  font-weight: 300;
+  line-height: 0.95;
+}
+.reef-entry:hover .reef-entry-name {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.reef-entry-covers {
+  display: none;
+}
+@media (min-width: 900px) {
+  .reef-entry-covers {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+  }
+}
+.reef-entry-covers > div {
+  position: relative;
+  width: 22%;
+  aspect-ratio: 2 / 3;
+}
+.reef-entry-covers img {
+  object-fit: contain;
+  object-position: bottom;
+  filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.2));
+}
+.reef-entry-go {
+  grid-column: 2;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+@media (min-width: 900px) {
+  .reef-entry-go {
+    grid-column: auto;
+    justify-self: end;
+  }
+}
+
+/* A book's shelf, by its title on the book's page (and the catalogue's strip of shelves). */
+.shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 2px;
+  padding: 5px 11px 5px 7px;
+  border: 1px solid color-mix(in srgb, var(--rule) 40%, transparent);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  transition: border-color 0.25s ease;
+}
+.shelf-chip:hover {
+  border-color: currentColor;
+}
+.shelf-chip .motif-mark {
+  width: 22px;
+  height: 22px;
+  color: var(--coral);
+  stroke-width: 0.12;
+}
+
+/* The creature on a book's page: big in the colophon's corner, as the coral is on the endpaper. */
+.detail-motif {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(56vw, 560px);
+  color: var(--coral);
+  opacity: 0.14;
+  transform: translate(12%, 12%);
+  pointer-events: none;
+}
+.detail-wide {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.detail-wide > section {
+  position: relative;
+}
+.detail-wide > .detail-motif {
+  z-index: -1;
+}
+/* With photos the bottom-right corner is theirs (the thumbnails are dimmed, so a creature behind them would
+   show through): it takes the top on narrow screens and the empty corner under the specs on wide ones. */
+.detail-wide:has(.pg-frame) > .detail-motif {
+  top: 0;
+  bottom: auto;
+  transform: translate(12%, -12%);
+}
+@media (min-width: 900px) {
+  .detail-wide:has(.pg-frame) > .detail-motif {
+    top: auto;
+    right: auto;
+    bottom: 0;
+    left: 0;
+    transform: translate(-12%, 12%);
+  }
+}
+/* The footer's shelves: each creature at the size of the words. */
+.footer-shelf-mark {
+  width: 1.5em;
+  height: 1.5em;
+  stroke-width: 0.11;
+}
+/* A featured book's shelf, top right of its artwork (on a frosted chip, as its caption is: see .art-label). */
+.tour-shelf {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px 3px 6px;
+  font-size: 11px;
+}
+@media (min-width: 768px) {
+  .tour-shelf {
+    top: 16px;
+    right: 16px;
+  }
+}
+.tour-shelf .motif-mark {
+  width: 26px;
+  height: 26px;
+  stroke-width: 0.11;
+}
+.tour-shelf:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* A panel without artwork: the creature, faint, behind the 3D book. */
+.panel-motif {
+  position: absolute;
+  inset: 12%;
+  color: var(--coral);
+  opacity: 0.16;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art-seahorse > div,
+  .art-pearl .nacre-sheen,
+  .art-starfish > div > .motif-mark,
+  .art-fish .motif-mark {
+    animation: none;
+  }
+}
+html[data-perf="low"] .art-seahorse > div,
+html[data-perf="low"] .art-pearl .nacre-sheen,
+html[data-perf="low"] .art-starfish > div > .motif-mark {
+  animation: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Điểm sách (/diem-sach): the blog, down in the deep sea — the posts  */
+/* as a contact sheet of frames, and each post's page                  */
+/* ------------------------------------------------------------------ */
+
+.deep {
+  --surface: var(--night);
+  --ink: var(--on-night);
+  --ink-soft: var(--on-night-soft);
+  --rule: var(--on-night);
+  --accent: var(--accent-on-night);
+  --legal-dots: color-mix(in srgb, var(--on-night) 40%, transparent);
+  --deep-well: color-mix(in srgb, var(--on-night) 7%, var(--night));
+  min-height: 100svh;
+  background: var(--night);
+  color: var(--on-night);
+}
+.deep-hero {
+  position: relative;
+  isolation: isolate;
+  padding-top: 13px;
+  padding-bottom: clamp(40px, 7vh, 88px);
+}
+.coral-corner--deep > div {
+  top: 0;
+  right: 0;
+  width: min(72vw, 880px);
+  color: var(--on-night);
+  opacity: 0.08;
+  transform: translate(32%, -30%);
+}
+.deep-title {
+  margin-top: 18px;
+  font-size: clamp(64px, 12vw, 137.5px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+}
+.deep-intro {
+  margin-top: 10px;
+  max-width: 46ch;
+  font-size: 15px;
+  line-height: 1.35;
+}
+@media (min-width: 900px) {
+  .deep-intro {
+    font-size: 17px;
+    line-height: 1.5;
+  }
+}
+
+/* The sheet: what each frame is, to filter by, then the frames. */
+.deep-sheet {
+  padding-bottom: 128px;
+}
+.deep-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.deep-chip {
+  border: 1px solid color-mix(in srgb, var(--on-night) 38%, transparent);
+  border-radius: 999px;
+  padding: 5px 11px 4px;
+  font-size: 11px;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+.deep-chip:hover {
+  border-color: var(--on-night);
+}
+.deep-chip[aria-pressed="true"] {
+  border-color: var(--on-night);
+  background: var(--on-night);
+  color: var(--night);
+}
+.deep-frames {
+  display: grid;
+  gap: 44px 16px;
+  margin-top: 22px;
+}
+@media (min-width: 768px) {
+  .deep-frames {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1200px) {
+  .deep-frames {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Frames come in along the sheet, one after another, as film does. */
+.deep-frame {
+  animation: frame-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 80ms);
+}
+@keyframes frame-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+.deep-frame-link {
+  display: grid;
+  gap: 10px;
+}
+.deep-frame-pic {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--deep-well);
+}
+.deep-frame-pic img {
+  opacity: 0.86;
+  transition:
+    opacity 0.3s ease,
+    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.deep-frame-link:hover .deep-frame-pic img,
+.deep-frame-link:focus-visible .deep-frame-pic img {
+  opacity: 1;
+  transform: scale(1.03);
+}
+.deep-frame-mark {
+  position: absolute;
+  inset: 20%;
+  color: var(--coral);
+  opacity: 0.5;
+}
+.deep-frame-meta {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--on-night-soft);
+}
+.deep-frame-meta > span:first-child {
+  color: var(--on-night);
+}
+.deep-frame-title {
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.deep-frame-link:hover .deep-frame-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.deep-frame-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 14px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--on-night) 80%, transparent);
+}
+.deep-frame-go {
+  font-size: 11px;
+}
+
+/* A post: its head, its picture across the page, its body set for reading, its books, the reel on. */
+.review-waiting {
+  min-height: 100svh;
+}
+.review-head {
+  padding-top: clamp(22px, 4vh, 44px);
+}
+.review-back,
+.review-meta {
+  font-size: 11px;
+}
+.review-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-meta {
+  margin-top: 26px;
+  color: var(--on-night-soft);
+}
+.review-title {
+  max-width: 22ch;
+  margin-top: 12px;
+  font-size: clamp(40px, 6.4vw, 96px);
+  font-weight: 300;
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+  text-wrap: balance;
+}
+.review-by {
+  margin-top: 14px;
+  font-size: 16px;
+}
+.review-by em {
+  font-size: 12px;
+}
+.review-by span {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+.review-pic {
+  margin-top: clamp(22px, 4vh, 40px);
+}
+.review-pic-frame {
+  position: relative;
+  width: 100%;
+  max-height: 76svh;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--deep-well);
+}
+.review-text {
+  display: grid;
+  padding-top: clamp(32px, 6vh, 64px);
+  padding-bottom: 72px;
+}
+.review-body,
+.review-source {
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+}
+.review-body {
+  font-size: 17px;
+  line-height: 1.65;
+}
+@media (min-width: 768px) {
+  .review-body {
+    font-size: 18px;
+  }
+}
+.review-body > * + * {
+  margin-top: 1.1em;
+}
+.review-body h2 {
+  margin-top: 1.9em;
+  font-family: var(--font-serif);
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 350;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+  text-wrap: balance;
+}
+.review-body h3 {
+  margin-top: 1.8em;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.review-body strong {
+  font-weight: 600;
+}
+.review-body a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.review-body a:hover {
+  text-decoration-color: currentColor;
+}
+.review-body ul,
+.review-body ol {
+  padding-left: 1.3em;
+}
+.review-body ul {
+  list-style: disc;
+}
+.review-body ol {
+  list-style: decimal;
+}
+.review-body li + li {
+  margin-top: 0.4em;
+}
+.review-body li::marker {
+  color: var(--on-night-soft);
+}
+.review-body blockquote {
+  padding-left: 1em;
+  border-left: 2px solid var(--coral);
+  font-family: var(--font-serif);
+  font-size: 1.15em;
+  font-style: italic;
+}
+.review-body figure {
+  margin-block: 2em;
+}
+.review-body figure img {
+  border-radius: 6px;
+}
+.review-body figcaption {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--on-night-soft);
+}
+.review-audio {
+  width: 100%;
+  color-scheme: dark;
+}
+/* The body develops in, soft to sharp, a block at a time (a print in the tray). */
+.review-body > * {
+  animation: develop 1.1s cubic-bezier(0.25, 0.6, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 110ms + 200ms);
+}
+@keyframes develop {
+  from {
+    opacity: 0;
+    filter: blur(7px) sepia(0.5) contrast(0.7);
+  }
+  45% {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+.review-source {
+  margin-top: 44px;
+  font-size: 11px;
+}
+.review-source a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-books {
+  padding-bottom: 40px;
+}
+.review-books-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 24px 16px;
+  max-width: 1000px;
+  margin-top: 16px;
+}
+.review-book {
+  display: grid;
+  gap: 6px;
+}
+.review-book-cover {
+  position: relative;
+  aspect-ratio: 2 / 3;
+}
+.review-book-cover img {
+  object-fit: contain;
+  object-position: left bottom;
+}
+.review-book-title {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.review-book:hover .review-book-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-book-author {
+  font-size: 13px;
+  color: var(--on-night-soft);
+}
+.review-reel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding-top: 24px;
+  padding-bottom: 112px;
+}
+.review-reel::before {
+  content: "";
+  grid-column: 1 / -1;
+  border-top: 1px solid color-mix(in srgb, var(--on-night) 35%, transparent);
+}
+.review-reel-link {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.review-reel-link--next {
+  justify-items: end;
+  text-align: right;
+}
+.review-reel-pic {
+  position: relative;
+  width: min(100%, 320px);
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--deep-well);
+}
+.review-reel-label {
+  font-size: 11px;
+}
+.review-reel-title {
+  max-width: 32ch;
+  font-size: 17px;
+  line-height: 1.2;
+}
+.review-reel-link:hover .review-reel-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deep-frame,
+  .review-body > * {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Page transitions (lib/pageTransition.ts): `html[data-vt]` names the */
+/* crossing under way; the bar stays put, the overlays (the flood, the */
+/* sea, the creature) are a layer of their own over both pages         */
+/* ------------------------------------------------------------------ */
+
+@property --vt-s {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --vt-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --vt-hole {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Clicks go through to the page that is coming. */
+::view-transition {
+  pointer-events: none;
+}
+
+/* The bar stays where it is (its tabs change under it); the cursor keeps moving, over everything. */
+html[data-vt-head] .legal-nav {
+  view-transition-name: vt-head;
+}
+html[data-vt]::view-transition-group(vt-head) {
+  z-index: 50;
+  animation: none;
+}
+/* (A crossfade is whole only when the two add up: the browser's own crossfade sets `plus-lighter` with its
+   animations, so one that replaces them sets it again.) */
+html[data-vt]::view-transition-old(vt-head) {
+  mix-blend-mode: plus-lighter;
+  animation: vt-fade-out calc(var(--vt-d) * 0.6) ease both;
+}
+html[data-vt]::view-transition-new(vt-head) {
+  mix-blend-mode: plus-lighter;
+  animation: vt-fade-in calc(var(--vt-d) * 0.6) ease both;
+}
+html[data-vt] .cc {
+  inset: 0;
+  view-transition-name: vt-cursor;
+}
+html[data-vt]::view-transition-group(vt-cursor) {
+  z-index: 100;
+  animation: none;
+}
+html[data-vt]::view-transition-old(vt-cursor) {
+  display: none;
+}
+html[data-vt]::view-transition-new(vt-cursor) {
+  animation: none;
+}
+html[data-vt]::view-transition-group(vt-flood) {
+  z-index: 20;
+  animation: none;
+}
+html[data-vt]::view-transition-new(vt-flood) {
+  animation: none;
+}
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The pages are laid one over the other (shown through shapes, slid, covered), not blended; crossfades blend. */
+html[data-vt]::view-transition-old(root),
+html[data-vt]::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+html[data-vt="along"]::view-transition-old(root),
+html[data-vt="along"]::view-transition-new(root),
+html[data-vt="fade"]::view-transition-old(root),
+html[data-vt="fade"]::view-transition-new(root) {
+  mix-blend-mode: plus-lighter;
+}
+
+/* To the reef: the coral grows from the click, the reef through its branches, which thicken (a bolder coral
+   following the first) and close (a circle filling in behind); a band of coral runs round them over the page
+   left behind. Leaving the reef: the same coral, drawing back into the ring's. */
+html[data-vt="to-reef"]::view-transition-image-pair(root),
+html[data-vt="from-reef"]::view-transition-image-pair(root) {
+  background: var(--coral);
+}
+html[data-vt="to-reef"]::view-transition-new(root),
+html[data-vt="from-reef"]::view-transition-old(root) {
+  --vt-t: calc(var(--vt-s) * 0.78);
+  mask-image:
+    var(--vt-coral-a), var(--vt-coral-b),
+    radial-gradient(circle at var(--vt-cx) var(--vt-cy), #000 var(--vt-r), transparent calc(var(--vt-r) + 1px));
+  mask-position:
+    calc(var(--vt-cx) - var(--vt-s) / 2) calc(var(--vt-cy) - var(--vt-s) / 2),
+    calc(var(--vt-cx) - var(--vt-t) / 2) calc(var(--vt-cy) - var(--vt-t) / 2),
+    0 0;
+  mask-size:
+    var(--vt-s) var(--vt-s),
+    var(--vt-t) var(--vt-t),
+    100% 100%;
+  mask-repeat: no-repeat;
+}
+html[data-vt="to-reef"]::view-transition-old(root),
+html[data-vt="from-reef"]::view-transition-new(root) {
+  --vt-t: calc(var(--vt-s) * 0.78);
+  --vt-e: calc(var(--vt-r) + min(var(--vt-r), 3vmin));
+  mask-image:
+    linear-gradient(#000 0 0), var(--vt-coral-c), var(--vt-coral-d),
+    radial-gradient(circle at var(--vt-cx) var(--vt-cy), #000 var(--vt-e), transparent calc(var(--vt-e) + 1px));
+  mask-position:
+    0 0,
+    calc(var(--vt-cx) - var(--vt-s) / 2) calc(var(--vt-cy) - var(--vt-s) / 2),
+    calc(var(--vt-cx) - var(--vt-t) / 2) calc(var(--vt-cy) - var(--vt-t) / 2),
+    0 0;
+  mask-size:
+    100% 100%,
+    var(--vt-s) var(--vt-s),
+    var(--vt-t) var(--vt-t),
+    100% 100%;
+  mask-repeat: no-repeat;
+  mask-composite: subtract, add, add;
+}
+html[data-vt="to-reef"]::view-transition-old(root),
+html[data-vt="to-reef"]::view-transition-new(root) {
+  animation: vt-coral var(--vt-d) linear both;
+}
+html[data-vt="from-reef"]::view-transition-old(root),
+html[data-vt="from-reef"]::view-transition-new(root) {
+  animation: vt-coral var(--vt-d) linear reverse both;
+}
+/* The coral is out at once (its branches reach across the page in the first third), then thickens and closes. */
+@keyframes vt-coral {
+  0% {
+    --vt-s: 0px;
+    --vt-r: 0px;
+    animation-timing-function: cubic-bezier(0.3, 0.55, 0.5, 1);
+  }
+  35% {
+    --vt-r: 0px;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  }
+  60% {
+    --vt-s: 190vmax;
+    animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1);
+  }
+  100% {
+    --vt-s: 330vmax;
+    --vt-r: var(--vt-reach, 150vmax);
+  }
+}
+
+/* To a shelf: the flood (the overlay) covers the page, which gives way to the shelf's under it. */
+html[data-vt="to-shelf"]::view-transition-old(root) {
+  animation: vt-under-out var(--vt-d) linear both;
+}
+html[data-vt="to-shelf"]::view-transition-new(root) {
+  animation: vt-under-in var(--vt-d) linear both;
+}
+@keyframes vt-under-out {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.6, 1);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(0.97);
+  }
+  38.5%,
+  100% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes vt-under-in {
+  0%,
+  38% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  38.5% {
+    opacity: 1;
+    transform: scale(1.04);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Between shelves by their tabs: a drift, in the tabs' order. */
+html[data-vt="along"]::view-transition-old(root) {
+  animation: vt-drift-out var(--vt-d) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+html[data-vt="along"]::view-transition-new(root) {
+  animation: vt-drift-in var(--vt-d) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+@keyframes vt-drift-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--vt-dir) * -8vw));
+  }
+}
+@keyframes vt-drift-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--vt-dir) * 8vw));
+  }
+}
+
+/* Leaving a shelf: the page closes into its creature (back to the reef, the creature goes back to the ring), a
+   band of the shelf's water round it. */
+html[data-vt="shelf-return"]::view-transition-image-pair(root),
+html[data-vt="leave-shelf"]::view-transition-image-pair(root) {
+  background: var(--vt-fill, var(--coral));
+}
+html[data-vt="shelf-return"]::view-transition-old(root),
+html[data-vt="leave-shelf"]::view-transition-old(root) {
+  mask-image: radial-gradient(circle at var(--vt-cx) var(--vt-cy), #000 var(--vt-r), transparent calc(var(--vt-r) + 1px));
+  animation: vt-close var(--vt-d) cubic-bezier(0.35, 0, 0.25, 1) both;
+}
+html[data-vt="shelf-return"]::view-transition-new(root),
+html[data-vt="leave-shelf"]::view-transition-new(root) {
+  --vt-e: calc(var(--vt-r) + min(var(--vt-r), 5vmin));
+  mask-image:
+    linear-gradient(#000 0 0),
+    radial-gradient(circle at var(--vt-cx) var(--vt-cy), #000 var(--vt-e), transparent calc(var(--vt-e) + 1px));
+  mask-composite: subtract;
+  animation: vt-close var(--vt-d) cubic-bezier(0.35, 0, 0.25, 1) both;
+}
+/* Back to the reef, it has closed by half way: its creature, left alone, then goes back to the ring. */
+html[data-vt="shelf-return"]::view-transition-old(root),
+html[data-vt="shelf-return"]::view-transition-new(root) {
+  animation: vt-close-half var(--vt-d) linear both;
+}
+@keyframes vt-close {
+  from {
+    --vt-r: var(--vt-reach, 150vmax);
+  }
+  to {
+    --vt-r: 0px;
+  }
+}
+@keyframes vt-close-half {
+  from {
+    --vt-r: var(--vt-reach, 150vmax);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  50%,
+  to {
+    --vt-r: 0px;
+  }
+}
+
+/* Diving: the page rises away as the sea (the overlay) passes up the screen; the deep page settles from below.
+   Surfacing: the deep page sinks away, the sand page settles from above. */
+html[data-vt="dive"]::view-transition-old(root) {
+  animation: vt-dive-out var(--vt-d) linear both;
+}
+html[data-vt="dive"]::view-transition-new(root) {
+  animation: vt-dive-in var(--vt-d) linear both;
+}
+html[data-vt="surface"]::view-transition-old(root) {
+  animation: vt-surface-out var(--vt-d) linear both;
+}
+html[data-vt="surface"]::view-transition-new(root) {
+  animation: vt-surface-in var(--vt-d) linear both;
+}
+/* What the deep page uncovers as it sinks is more of the deep (not the sand page, which isn't there yet). */
+html[data-vt="surface"]::view-transition-image-pair(root) {
+  background: var(--night);
+}
+@keyframes vt-dive-out {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.5);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(0.75) saturate(0.7);
+    transform: translateY(-28vh);
+  }
+  50.5%,
+  100% {
+    opacity: 0;
+    transform: translateY(-28vh);
+  }
+}
+@keyframes vt-dive-in {
+  0%,
+  50% {
+    opacity: 0;
+    transform: translateY(14vh);
+  }
+  50.5% {
+    opacity: 1;
+    transform: translateY(14vh);
+    animation-timing-function: cubic-bezier(0.15, 0.6, 0.25, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vt-surface-out {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0.5);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(0.8);
+    transform: translateY(24vh);
+  }
+  50.5%,
+  100% {
+    opacity: 0;
+    transform: translateY(24vh);
+  }
+}
+@keyframes vt-surface-in {
+  0%,
+  50% {
+    opacity: 0;
+    transform: translateY(-10vh);
+  }
+  50.5% {
+    opacity: 1;
+    transform: translateY(-10vh);
+    animation-timing-function: cubic-bezier(0.15, 0.6, 0.25, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* To a review: its picture and title travel (below); the page left slides off like film over the post, which is
+   there under it. Back to the list: the page left lifts away over the one coming. Any other page: the page left
+   lifts away, then the one coming rises in (one after the other, so their words never lie over each other). */
+html[data-vt="to-review"]::view-transition-old(root),
+html[data-vt="from-review"]::view-transition-old(root),
+html[data-vt="page"]::view-transition-old(root) {
+  z-index: 1;
+}
+html[data-vt="to-review"]::view-transition-old(root) {
+  animation: vt-film-out calc(var(--vt-d) * 0.75) cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+html[data-vt="from-review"]::view-transition-old(root) {
+  animation: vt-lift-out calc(var(--vt-d) * 0.7) cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+html[data-vt="page"]::view-transition-old(root) {
+  animation: vt-lift-out calc(var(--vt-d) * 0.45) cubic-bezier(0.4, 0, 1, 1) both;
+}
+html[data-vt="to-review"]::view-transition-new(root),
+html[data-vt="from-review"]::view-transition-new(root) {
+  animation: none;
+}
+html[data-vt="page"]::view-transition-new(root) {
+  animation: vt-rise-in calc(var(--vt-d) * 0.65) cubic-bezier(0, 0, 0.2, 1) calc(var(--vt-d) * 0.35) both;
+}
+/* Between the two, the page's own paper. */
+html[data-vt="page"]::view-transition-image-pair(root) {
+  background: var(--surface);
+}
+@keyframes vt-film-out {
+  to {
+    opacity: 0;
+    transform: translateX(-9vw);
+  }
+}
+@keyframes vt-lift-out {
+  to {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+@keyframes vt-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+html[data-vt]::view-transition-group(vt-review-pic),
+html[data-vt]::view-transition-group(vt-review-title) {
+  z-index: 3;
+  animation-duration: var(--vt-d);
+  animation-timing-function: cubic-bezier(0.3, 0.6, 0.1, 1);
+}
+html[data-vt]::view-transition-group(vt-review-pic) {
+  overflow: clip;
+  border-radius: 8px;
+}
+/* The title is above the picture on a review's page and below it in its frame, so their paths cross: the title
+   goes over (by the pages' order alone it would pass under, out of sight, on the way back). */
+html[data-vt]::view-transition-group(vt-review-title) {
+  z-index: 4;
+}
+html[data-vt]::view-transition-old(vt-review-pic),
+html[data-vt]::view-transition-new(vt-review-pic) {
+  height: 100%;
+  object-fit: cover;
+}
+html[data-vt]::view-transition-old(vt-review-pic),
+html[data-vt]::view-transition-new(vt-review-pic) {
+  animation-duration: calc(var(--vt-d) * 0.7);
+}
+/* Two sizes of type don't blend (half way, both show): the title swaps quickly, while it moves fastest. */
+html[data-vt]::view-transition-old(vt-review-title),
+html[data-vt]::view-transition-new(vt-review-title) {
+  animation-duration: calc(var(--vt-d) * 0.35);
+}
+
+/* One review to the next: the reel advances, frame by frame over the film's dark, its sprocket holes along it. */
+html[data-vt="reel"]::view-transition {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--on-night) 24%, transparent) 3px, transparent 3.5px) 0 calc(var(--shelf-head-h, 72px) + 10px) / 22px 22px repeat-x,
+    radial-gradient(circle, color-mix(in srgb, var(--on-night) 24%, transparent) 3px, transparent 3.5px) 0 calc(100% - 10px) / 22px 22px repeat-x,
+    color-mix(in srgb, var(--night) 70%, #000);
+}
+html[data-vt="reel"]::view-transition-old(root) {
+  animation: vt-reel-out var(--vt-d) cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+html[data-vt="reel"]::view-transition-new(root) {
+  animation: vt-reel-in var(--vt-d) cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+@keyframes vt-reel-out {
+  0% {
+    transform: none;
+  }
+  22% {
+    transform: scale(0.86);
+  }
+  78%,
+  100% {
+    transform: translateX(calc(var(--vt-dir) * -100%)) scale(0.86);
+  }
+}
+@keyframes vt-reel-in {
+  0%,
+  22% {
+    transform: translateX(calc(var(--vt-dir) * 100%)) scale(0.86);
+  }
+  78% {
+    transform: scale(0.86);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Reduced motion: the pages crossfade, nothing else moves. */
+html[data-vt="fade"]::view-transition-old(root),
+html[data-vt="fade"]::view-transition-new(root) {
+  animation-duration: var(--vt-d);
+}
+
+/* The overlays (lib/pageTransition.ts builds them, and plays them). */
+.vt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.vt-water,
+.vt-water-holder,
+.vt-edge {
+  position: absolute;
+  inset: 0;
+}
+.vt-edge {
+  background: var(--shelf-mark);
+}
+.vt-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.vt-nacre {
+  background: var(--nacre), var(--hero-bg);
+  mask-image: radial-gradient(circle at var(--vt-hx) var(--vt-hy), transparent var(--vt-hole), #000 calc(var(--vt-hole) + 1px));
+}
+.vt-sheen {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from 0deg at 62% 48%, var(--sheen-1), var(--sheen-2), var(--sheen-3), var(--sheen-4), var(--sheen-1));
+  mix-blend-mode: soft-light;
+  opacity: 0.9;
+}
+.vt-rim {
+  position: absolute;
+  border-radius: 50%;
+  background: conic-gradient(var(--sheen-1), var(--sheen-2), var(--sheen-3), var(--sheen-4), var(--sheen-1));
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 24px), #000 calc(100% - 21px), #000 calc(100% - 3px), transparent 100%);
+}
+.vt-chambers,
+.vt-pool {
+  position: absolute;
+  inset: 0;
+}
+.vt-chambers path {
+  fill: var(--hero-bg);
+  stroke: color-mix(in srgb, var(--hero-mark) 30%, var(--hero-bg));
+  stroke-width: 1.5;
+}
+.vt-half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.vt-ink {
+  filter: blur(6px);
+}
+.vt-blob {
+  position: absolute;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hero-bg) 60%, #01050a);
+}
+.vt-creature {
+  position: absolute;
+}
+.vt-creature-copy,
+.vt-creature-copy svg {
+  position: absolute;
+  inset: 0;
+}
+.vt-creature-copy svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* The page's own creature where one flies in: whole at once (not drawn on), out of sight till the flight lands. */
+.motif-mark:is([data-vt-landing], [data-vt-landed]) :is(path, circle) {
+  animation: none;
+}
+.motif-mark:is([data-vt-landing], [data-vt-landed]) path {
+  stroke-dashoffset: 0;
+}
+.motif-mark:is([data-vt-landing], [data-vt-landed]) circle {
+  opacity: 1;
+}
+.motif-mark[data-vt-landing] {
+  visibility: hidden;
+}
+.vt-sea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 200vh;
+  background: linear-gradient(to bottom, #8fd0c6 0%, #3d9c9c 14%, #1f6f7b 32%, var(--night) 58%, var(--night) 80%, transparent 100%);
+}
+.vt-wave {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: 400%;
+  height: 7vh;
+  margin-bottom: -1px;
+  fill: #8fd0c6;
+}
+.vt-bubble {
+  position: absolute;
+  border: 1.5px solid rgb(255 255 255 / 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, rgb(255 255 255 / 0.5), transparent 45%);
 }

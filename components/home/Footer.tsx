@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/transitions/PageLink";
 import { useRef, useState, type FormEvent } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -8,6 +8,9 @@ import { SplitText } from "gsap/SplitText";
 import { useGSAP } from "@gsap/react";
 import { copy, footerLinks, socialLinks } from "@/lib/copy";
 import { upper } from "@/lib/format";
+import { shelfPath, SHELVES, SHELVES_PATH } from "@/lib/sanho/shelves";
+import { BLOG_PATH } from "@/lib/site";
+import { MotifMark } from "@/components/marks/MotifMark";
 import { CoralMark } from "./CoralMark";
 
 gsap.registerPlugin(ScrollTrigger, SplitText, useGSAP);
@@ -104,7 +107,30 @@ export function Footer({ year }: { year: number }) {
         </div>
       </div>
 
-      <div className="mt-28 grid gap-y-6 border-t border-dotted border-rule pt-5 text-[13px] md:mt-40 md:grid-cols-2">
+      {/* The shelves, each with its creature. */}
+      <nav aria-label="Tủ sách" className="mt-24 md:mt-32">
+        <PageLink href={SHELVES_PATH} className="t-label underline-offset-4 hover:underline">
+          [ {upper("Tủ sách San Hô")} ]
+        </PageLink>
+        <ul className="mt-4 flex max-w-[980px] flex-wrap gap-x-6 gap-y-3 text-[15px] md:text-[17px]">
+          {SHELVES.map((s) => (
+            <li key={s.slug}>
+              <PageLink href={shelfPath(s.slug)} className="inline-flex items-center gap-2 underline underline-offset-4 hover:decoration-2">
+                <MotifMark motif={s.motif} className="footer-shelf-mark" />
+                {s.title}
+              </PageLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {/* And what San Hô writes about them. */}
+      <p className="mt-10">
+        <PageLink href={BLOG_PATH} className="t-label underline-offset-4 hover:underline">
+          [ {upper(copy.nav.reviews)} → ]
+        </PageLink>
+      </p>
+
+      <div className="mt-20 grid gap-y-6 border-t border-dotted border-rule pt-5 text-[13px] md:mt-28 md:grid-cols-2">
         <p className="max-w-[52ch] text-ink-soft">
           {copy.footer.company}.
           <br />
@@ -114,9 +140,9 @@ export function Footer({ year }: { year: number }) {
           {footerLinks.map((l, i) => (
             <span key={l.href} className="flex gap-3">
               {i > 0 && <span aria-hidden>|</span>}
-              <Link href={l.href} className="underline underline-offset-2 hover:decoration-2">
+              <PageLink href={l.href} className="underline underline-offset-2 hover:decoration-2">
                 {l.label}
-              </Link>
+              </PageLink>
             </span>
           ))}
         </nav>

@@ -6,6 +6,7 @@ import { withQty } from "@/lib/cart";
 import { copy } from "@/lib/copy";
 import { formatPrice } from "@/lib/format";
 import type { Book, BookLink } from "@/lib/sanho/types";
+import { ConfirmRemove } from "./ConfirmRemove";
 import { useHome, useHomeStore, type BookFormat } from "./store";
 import { Price } from "./Price";
 import { QtyMenu } from "./QtyMenu";
@@ -115,6 +116,11 @@ export function EditionRows({ book }: { book: Book }) {
 
   // The book keeps its place in the cart (and in the cart's stack) as its quantity changes.
   const setQty = (q: number) => store.set((s) => ({ cart: withQty(s.cart, book.id, q) }));
+  // Taking it out of the cart altogether, more than one copy: asked first (beside the × pressed).
+  const [asking, setAsking] = useState<HTMLElement | null>(null);
+  const closeAsk = useCallback(() => setAsking(null), []);
+  // The row asked from: where the focus goes once the books are out (and the × with them).
+  const askedRow = useRef<HTMLElement | null>(null);
   const show = (key: BookFormat | null) => store.set({ formatHover: key });
 
   useEffect(() => () => store.set({ formatHover: null }), [store]);
@@ -171,7 +177,11 @@ export function EditionRows({ book }: { book: Book }) {
                 className="fmt-remove-wrap"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setQty(0);
+                  const x = e.currentTarget.querySelector<HTMLElement>(".fmt-remove");
+                  if (count > 1 && x) {
+                    askedRow.current = x.closest<HTMLElement>(".fmt-row");
+                    setAsking(x);
+                  } else setQty(0);
                 }}
               >
                 <span className="fmt-remove-label">{copy.formats.remove}</span>
@@ -193,6 +203,19 @@ export function EditionRows({ book }: { book: Book }) {
           </div>
         );
       })}
+      {asking && count > 1 && (
+        <ConfirmRemove
+          anchor={asking}
+          title={book.title}
+          qty={count}
+          onConfirm={() => {
+            setQty(0);
+            setAsking(null);
+          }}
+          onClose={closeAsk}
+          fallback={askedRow}
+        />
+      )}
       <a
         ref={observeTyping}
         className="fmt-row"

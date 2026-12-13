@@ -1,9 +1,16 @@
 import type { Book } from "./sanho/types";
 
+/** What searching, filtering and sorting a book reads (a whole Book, or a shelf's slimmer copy of one). */
+export type FilterBook = Pick<
+  Book,
+  "id" | "title" | "subtitle" | "englishTitle" | "author" | "translator" | "tag" | "isKids" | "storeSlug" | "comingSoon" | "inStock" | "price"
+>;
+
 /**
  * "Tìm sách": what the reader searches and filters the shelf by. It lives in
- * the home page's URL (`/?q=cao&the-loai=thieu-nhi&gia=duoi-150k`), so a
- * filtered shelf can be shared, and Back steps through earlier filters.
+ * the page's URL (`/?q=cao&the-loai=thieu-nhi&gia=duoi-150k`, and the same on
+ * a shelf's page), so a filtered shelf can be shared, and Back steps through
+ * earlier filters.
  */
 export type Stock = "all" | "inStock" | "soon" | "soldOut";
 export type Price = "all" | "low" | "mid" | "high";
@@ -73,8 +80,8 @@ export const sameFilter = (a: ShelfFilter, b: ShelfFilter) =>
 /** Anything narrowing or reordering the shelf. */
 export const isFiltered = (f: ShelfFilter) => !sameFilter({ ...f, q: f.q.trim() }, NO_FILTER);
 
-export const stockOf = (b: Book): Exclude<Stock, "all"> => (b.comingSoon ? "soon" : b.inStock ? "inStock" : "soldOut");
-export const priceOf = (b: Book): Exclude<Price, "all"> => (b.price < 150000 ? "low" : b.price <= 250000 ? "mid" : "high");
+export const stockOf = (b: FilterBook): Exclude<Stock, "all"> => (b.comingSoon ? "soon" : b.inStock ? "inStock" : "soldOut");
+export const priceOf = (b: FilterBook): Exclude<Price, "all"> => (b.price < 150000 ? "low" : b.price <= 250000 ? "mid" : "high");
 
 /** English words for the shelf's kinds of book, so "children" or "fiction" finds them too. */
 const KIND_WORDS: Record<string, string> = {
@@ -99,13 +106,13 @@ function searchWords(s: string): string[] {
     .filter(Boolean);
 }
 
-const textCache = new WeakMap<Book, string>();
+const textCache = new WeakMap<FilterBook, string>();
 /**
  * What a search looks through, accents folded: the Vietnamese title and its
  * subtitle, the English title, author and translator, the kind of book (in
  * Vietnamese and English), and the store's own address for it.
  */
-const textOf = (b: Book) => {
+const textOf = (b: FilterBook) => {
   let t = textCache.get(b);
   if (t === undefined) {
     const parts = [b.title, b.subtitle, b.englishTitle, b.author, b.translator, b.tag, KIND_WORDS[b.tag], b.isKids ? KIND_WORDS["Thiếu nhi"] : null, b.storeSlug.replace(/-/g, " ")];
@@ -120,7 +127,7 @@ const textOf = (b: Book) => {
  * The books (indices into `books`) that match, in the chosen order. With no
  * sort chosen they keep `order` (the shelf's own order).
  */
-export function matchBooks(books: Book[], order: readonly number[], f: ShelfFilter): number[] {
+export function matchBooks(books: readonly FilterBook[], order: readonly number[], f: ShelfFilter): number[] {
   // Each word the reader types must start a word of the book's text ("pat" finds "patient", "fiction" not "nonfiction").
   const words = searchWords(f.q);
   const hits = order.filter((i) => {

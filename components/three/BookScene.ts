@@ -109,6 +109,20 @@ export interface SceneDetail {
   /** The rest of the home page's books sink away by this much (0..1). */
   sink: number;
   items: DetailItem[];
+  /** The book that was opened came from another page's shelf: it sets off from where it stood there (see `handOver`). */
+  from?: CarriedBook | null;
+}
+
+/**
+ * A book handed over by another page's scene (a shelf's page opening the
+ * book's): its cover's centre and height, CSS px in this scene's canvas, and
+ * how it was turned (a quaternion: x, y, z, w).
+ */
+export interface CarriedBook {
+  cx: number;
+  cy: number;
+  h: number;
+  quat: readonly [number, number, number, number];
 }
 
 export type SceneTheme = "morning" | "color" | "night";
@@ -230,22 +244,39 @@ interface Entry {
   color: RGB | null;
 }
 
+/** One copy in the cart's stack, as the scene animates it (see CART_FALL_S). */
+interface CartCopy {
+  /** Steady per copy: its little turn and offset in the pile (a real pile is never quite square). */
+  seed: number;
+  /** Its place in the pile is kept while it waits to drop (the stack building as the cart opens); else it opens as it falls. */
+  slot: boolean;
+  /** When it began to drop in; null while it waits its turn (−Infinity: there already, no drop). */
+  bornAt: number | null;
+  /** Books lay above its place as it came: it drops in front of the pile and slides back into the gap. */
+  tuck: boolean;
+  /** How far it falls (world) and how long that takes. */
+  fall: number;
+  fallS: number;
+  /** When it began to be taken out (it may be in the future: one copy after another), or null. */
+  goneAt: number | null;
+  /** Taken out from under other books: it slides out in front of the pile before it rises away. */
+  out: boolean;
+  /** Its height (world) as it left its place, and how far it rises to be gone (both set once it goes). */
+  y0: number | null;
+  lift: number;
+}
+
 /** One line of the cart's stack, as the scene animates it. */
 interface CartLineState {
   index: number;
   /** Place in the cart, top of the stack first. */
   order: number;
-  /** The earliest it may rise into the stack (it also waits for its textures, and for the line above). */
-  revealAt: number;
-  /** When it did start to rise, or null. */
-  risenAt: number | null;
-  /** Centre height (world) once it has risen in, easing to its place; null before. */
-  y: number | null;
-  /** Each copy: when it slid on (−Infinity: came with the line) and when it began to slide away. */
-  copies: Array<{ bornAt: number; goneAt: number | null }>;
-  /** The whole line is leaving: taken out of the cart (it shrinks away) or the cart is closing (it slides away). */
+  /** Its copies, top of the line first. */
+  copies: CartCopy[];
+  /** The cart is closing: the line slides away to the left (from then on). */
   goneAt: number | null;
-  exit: "shrink" | "slide";
+  /** When it first could drop in (its textures are waited for, 2.5 s at most). */
+  dueAt: number;
   /** Pulled out of the pile while pointed at (0..1). */
   pull: Spring;
 }
@@ -345,27 +376,34 @@ const FLAP_MAX = 0.36;
 const SHELF_FLAP_GAIN = 0.55; // books turning on the shelf flutter less
 
 /*
- * The cart's stack (Stripe Press). Each book lies on its back cover with the
- * spine to the reader and the head to the left; copies of one book lie on
- * one another, the cart's first line on top. Opening the cart, the books on
- * screen slide away to the left and, once the page has turned, the stack
- * builds from the bottom: one book after another rises in under the ones
- * already there, tipped up (underside to the reader) and levelling out as it
- * settles, the pile lifting to take it. A book taken out shrinks away and the
- * pile closes up; a copy added grows into its place. Leaving the cart, the
- * stack slides away to the left and the page's own books slide back.
+ * The cart's stack. Each book lies on its back cover with the spine to the
+ * reader and the head to the left; copies of one book lie on one another,
+ * the cart's first line on top. Opening the cart, the books on screen slide
+ * away to the left and, once the page has turned, the stack builds from the
+ * bottom: one book after another drops in from above the card, falling
+ * (tipped a little, its cover to the reader) onto the ones already there,
+ * levelling out as it lands with a small bounce. A copy added later drops in
+ * too — onto the top of the pile, or, when books lie above its place, in
+ * front of the pile while a gap opens for it, sliding back into it. A copy
+ * taken out rises away out of the top of the card (slid out in front first
+ * if books lie on it) and the books above drop into its place. Leaving the
+ * cart, the stack slides away to the left and the page's own books slide back.
  */
 const CART_Q = new THREE.Quaternion()
   .setFromEuler(new THREE.Euler(0, 0, 90 * deg))
   .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 90 * deg, 0)));
-const CART_LEAD = 0.78; // s after opening before the first book rises (the page has turned, the old books have gone)
-const CART_STAGGER = 0.15; // s between books rising
-const CART_SETTLE = 3 / 0.42; // 1/s: books ease into their places (Stripe: settled in about 0.42 s)
-const CART_LEVEL_S = 0.5; // s a rising book takes to level out
-const CART_TIP = -55 * deg; // a rising book's tip: spine leading, underside to the reader
+const CART_LEAD = 0.78; // s after opening before the first book drops (the page has turned, the old books have gone)
+const CART_LEAD_LOADED = 0.2; // the same when the cart's own URL was loaded (nothing to turn: past the first heavy frames)
+const CART_FALL_S = 0.6; // s a book takes to fall the card's height (the rest scaled as under gravity)
+const CART_BOUNCE_S = 0.2; // s of the little bounce as a book lands
+const CART_BOUNCE = 0.22; // its height, in the book's thickness
+const CART_DROP_TIP = 11 * deg; // a falling book's tip (cover to the reader), levelling out as it lands
+const CART_TUCK_S = 0.28; // s a copy dropped in front of the pile takes to slide back into its place
+const CART_PULL_S = 0.2; // s a copy taken out from under others takes to slide out in front of the pile
+const CART_LIFT_S = 0.5; // s a copy taken out takes to rise away out of the card (and its shadow with it)
+const CART_CLOSE_S = 0.24; // s the books above take to drop into a copy's place once it is out
+const CART_GONE_STAGGER = 0.07; // s between copies taken out together (top first)
 const CART_OUT_S = 0.42; // s the stack takes to slide away when the cart closes
-const CART_SHRINK_S = 0.28; // s a book taken out of the cart takes to shrink away
-const CART_IN_S = 0.42; // s an added copy takes to grow into place
 const CART_MAX_COPIES = 10;
 const CART_FILL = 0.74; // the longest book spans this much of the card's width
 
@@ -530,7 +568,6 @@ const easeInOutQuad = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 
 const easeInOutCubic = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const easeInCubic = (x: number) => x * x * x;
 const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
-const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 /** A steady pseudo-random number in [0, 1) for an integer (per-book jitter). */
 const hash01 = (n: number) => {
   let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -681,6 +718,8 @@ export class BookScene {
   private mobile = false;
   private queue: number[] = [];
   private inFlight = 0;
+  /** Hushed: the only book whose textures load meanwhile (see `hush`); -1 when all may. */
+  private only = -1;
   private abort = new AbortController();
   private fonts: { serif: string; mono: string };
   private reduced: boolean;
@@ -758,9 +797,24 @@ export class BookScene {
   private detailMix = 0;
   private detPose: Pose = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scale: 1 };
   private restQuat = new THREE.Quaternion();
-  /** Cart page: whether a stack is up, when it opened, its pan and scale; its lines; clones for extra copies; this frame's poses. */
-  private cartState = { open: false, openedAt: 0, mix: 0, pan: spring(0), scale: spring(0) };
+  /** This frame's opened book was handed over by another page (it comes on to its panel as it stood there). */
+  private carried = false;
+  /** A book left out of the frame (the shelf pictured without it, see `handOver`); −1 for none. */
+  private leaveOut = -1;
+  private carryVec = new THREE.Vector3();
+  /** The frame last drawn (`handOver` draws it again). */
+  private lastFrame: SceneFrame = { t: 0, speed: 0, dt: 0 };
+  /**
+   * Cart page: whether a stack is up, when it opened, its pan and scale, when the next book may drop and the last
+   * copy's seed; its lines; clones for extra copies; this frame's poses; the line pointed at, where it lies (world).
+   */
+  private cartState = { open: false, openedAt: 0, mix: 0, pan: spring(0), scale: spring(0), nextDropAt: 0, seed: 0 };
   private cartLines = new Map<number, CartLineState>();
+  private cartHoverBox = { index: -1, min: new THREE.Vector3(), max: new THREE.Vector3() };
+  private boxCorner = new THREE.Vector3();
+  private boxMatrix = new THREE.Matrix4();
+  private boxMin = new THREE.Vector3();
+  private boxMax = new THREE.Vector3();
   private cartClones = new Map<number, { stamp: number; groups: THREE.Group[] }>();
   private cartPoses = new Map<number, Pose[]>();
   private cartPool: Pose[] = [];
@@ -812,11 +866,14 @@ export class BookScene {
       onPalette?: (index: number, color: RGB) => void;
       /** Đọc thử: pages turning, the book opening and closing (sounds, controls). */
       onReader?: (e: SceneReaderEvent) => void;
+      /** A book carried in from another page's shelf: only its textures load until it has landed (see `hush`). */
+      carried?: number;
     },
   ) {
     this.featuredCount = featuredCount;
     this.fonts = { serif: opts.serif, mono: opts.mono };
     this.reduced = opts.reducedMotion;
+    this.only = opts.carried ?? -1;
     this.onPalette = opts.onPalette;
     this.onReader = opts.onReader;
     this.reader = new PageReader(
@@ -983,6 +1040,59 @@ export class BookScene {
     e.cartSpin = { at: this.clock, dir };
   }
 
+  /**
+   * Where book `index` shows on the canvas (CSS px from its top left), as
+   * last drawn: the box round its case. Null when it isn't showing.
+   */
+  bookRect(index: number): { x: number; y: number; w: number; h: number } | null {
+    const e = this.entries[index];
+    if (!e || !this.layout || !e.group.visible) return null;
+    const g = e.group;
+    const T = this.caseThickness(e);
+    const bulge = e.spineBulge;
+    this.boxMin.set(-e.w / 2 - bulge, -e.book.dims.h / 2, -T / 2);
+    this.boxMax.set(e.w / 2, e.book.dims.h / 2, T / 2);
+    return this.projectBox(this.boxMin, this.boxMax, this.boxMatrix.compose(g.position, g.quaternion, g.scale));
+  }
+
+  /**
+   * Where the cart's line of book `index` lies on the canvas (CSS px): its
+   * copies resting in the pile, standing out of it as it is pointed at. Null
+   * unless it is the line pointed at (SceneCart.hover) and lies in the pile.
+   */
+  cartLineRect(index: number): { x: number; y: number; w: number; h: number } | null {
+    const B = this.cartHoverBox;
+    if (B.index !== index || index < 0 || !this.layout || !this.cartState.open) return null;
+    return this.projectBox(B.min, B.max, null);
+  }
+
+  /** Book `index`'s front cover as the scene has it (the canvas its texture was made from), or null before it loads. */
+  coverPicture(index: number): HTMLCanvasElement | null {
+    const image: unknown = this.entries[index]?.cover.map?.image;
+    return image instanceof HTMLCanvasElement ? image : null;
+  }
+
+  /** A box's corners (taken through `m`, if given), as seen: the rectangle round them on the canvas, CSS px. */
+  private projectBox(min: THREE.Vector3, max: THREE.Vector3, m: THREE.Matrix4 | null) {
+    const L = this.layout!;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const v = this.boxCorner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
+      if (m) v.applyMatrix4(m);
+      v.project(this.camera);
+      const px = ((v.x + 1) / 2) * L.width;
+      const py = ((1 - v.y) / 2) * L.height;
+      x0 = Math.min(x0, px);
+      x1 = Math.max(x1, px);
+      y0 = Math.min(y0, py);
+      y1 = Math.max(y1, py);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
   private createEntry(book: SceneBook, index: number, slot: number): Entry {
     const placeholder = new THREE.Color(0xd9d4c7);
     const cover = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.6, metalness: 0 });
@@ -1114,7 +1224,10 @@ export class BookScene {
 
   private pump() {
     while (this.inFlight < 6 && this.queue.length && !this.disposed) {
-      const i = this.queue.shift()!;
+      // Hushed: that book only; the rest keep their places.
+      const k = this.only >= 0 ? this.queue.indexOf(this.only) : 0;
+      if (k < 0) return;
+      const i = this.queue.splice(k, 1)[0];
       const e = this.entries[i];
       if (e.smallState !== "idle") continue;
       this.inFlight++;
@@ -1385,12 +1498,13 @@ export class BookScene {
     for (let i = 0; i < this.featuredCount; i++) if (all || Math.abs(i - this.tourAt) <= 1) keep.add(i);
     for (const i of keep) {
       const e = this.entries[i];
+      if (this.only >= 0 && i !== this.only) continue; // (hushed: these once it lifts)
       if (e.smallState === "idle") {
         this.queue = [i, ...this.queue.filter((q) => q !== i)];
         this.pump();
       }
       void this.loadLarge(e);
-      this.ensureBack(e);
+      if (this.only < 0) this.ensureBack(e);
     }
     // Keep GPU memory bounded: swap far-away sharp covers back to the small ones.
     const sharp = this.entries.filter((e) => e.largeState === "done" && !keep.has(e.index));
@@ -1411,6 +1525,20 @@ export class BookScene {
       if (e && e.smallState === "idle") this.queue = [i, ...this.queue.filter((q) => q !== i)];
     }
     this.pump();
+  }
+
+  /**
+   * A book carried in from another page's shelf is on its way (see `SceneDetail.from`): only its textures load, so
+   * the rest of a scene just made (decoding, drawing and uploading every book's) doesn't hold up its flight. `null`
+   * once it has landed: the others load as usual.
+   */
+  hush(index: number | null) {
+    const was = this.only;
+    this.only = index ?? -1;
+    if (was >= 0 && this.only < 0) {
+      this.focus(this.focused);
+      this.pump();
+    }
   }
 
   private async restoreSmallCover(e: Entry) {
@@ -2155,7 +2283,75 @@ export class BookScene {
     };
   }
 
+  /**
+   * The book in front, handed over to another page's scene (a shelf's page
+   * opening the book's, see lib/bookCarry.ts): where its cover stands and how
+   * it is turned, and two pictures of the canvas as it stands — with the book,
+   * and without it (or its shadow). Null unless a book stands cover-out.
+   */
+  handOver(): { cover: CarriedBook & { quat: [number, number, number, number] }; full: HTMLCanvasElement; row: HTMLCanvasElement } | null {
+    const L = this.layout;
+    const e = this.entries[this.sel];
+    if (!L || this.disposed || !e || !this.settled || this.empty || !e.group.visible) return null;
+    // A frame drawn now is still in the canvas to copy (it is cleared once shown). Nothing moves meanwhile.
+    const frame = { ...this.lastFrame, dt: 0 };
+    const picture = () => {
+      this.lastStatic = "";
+      this.render(frame);
+      const src = this.renderer.domElement;
+      const out = document.createElement("canvas");
+      out.width = src.width;
+      out.height = src.height;
+      out.getContext("2d")?.drawImage(src, 0, 0);
+      return out;
+    };
+    this.leaveOut = e.index;
+    const row = picture();
+    this.leaveOut = -1;
+    // The whole shelf last: the canvas shows it again until the page goes.
+    const full = picture();
+    const g = e.group;
+    const at = this.carryVec.copy(g.position).project(this.camera);
+    const q = g.quaternion;
+    return {
+      cover: {
+        cx: ((at.x + 1) / 2) * L.width,
+        cy: ((1 - at.y) / 2) * L.height,
+        h: e.book.dims.h * g.scale.x * this.pxPerCm * (this.camDist / (this.camDist - g.position.z)),
+        quat: [q.x, q.y, q.z, q.w],
+      },
+      full,
+      row,
+    };
+  }
+
+  /** How far book `index`'s cover is in: 0 not yet, 1 the small one (the sharp one on its way), 2 all that's coming. */
+  coverIn(index: number): 0 | 1 | 2 {
+    const e = this.entries[index];
+    if (!e) return 0;
+    if (e.largeState === "done") return 2;
+    if (e.smallState !== "done") return 0;
+    return e.largeState === "loading" ? 1 : 2;
+  }
+
+  /** Draw the next frame even if nothing in it has moved (the canvas was hidden meanwhile). */
+  invalidate() {
+    this.lastStatic = "";
+  }
+
   /* ----------------------------- poses ----------------------------- */
+
+  /**
+   * A book handed over by another page's shelf, as it stood there: its cover
+   * where it was on the screen, as large, turned as it was (in this scene's
+   * plane, where a centimetre is `pxPerCm` pixels).
+   */
+  private placeCarried(e: Entry, from: CarriedBook) {
+    const L = this.layout!;
+    e.group.position.set((from.cx - L.width / 2) / this.pxPerCm, this.pxToY(from.cy), 0);
+    e.group.quaternion.set(from.quat[0], from.quat[1], from.quat[2], from.quat[3]);
+    e.group.scale.setScalar(from.h / this.pxPerCm / e.book.dims.h);
+  }
 
   /** Fraction a tall picture book is scaled by when it stands cover-out. */
   private faceFit(e: Entry) {
@@ -2259,9 +2455,9 @@ export class BookScene {
     const end = o > 0 ? TURN_END_OUT : this.mobile ? TURN_END_IN_MOBILE : TURN_END_IN;
     const goal = easeInOutQuad(clamp((Math.abs(o) - start) / (end - start), 0, 1));
     if (!e.onPanel) {
-      // Just came on (scrolled in, or opened from the tour): start where it is.
+      // Just came on (scrolled in, or opened from the tour): start where it is. (Handed over, it was on a shelf.)
       e.onPanel = true;
-      e.dturn = this.detailMix < 1 && e.index < this.featuredCount ? e.turn : goal;
+      e.dturn = this.detailMix < 1 && e.index < this.featuredCount && !this.carried ? e.turn : goal;
       e.dside = o > 0 ? 1 : 0;
     }
     const k = this.reduced ? 1 : 1 - Math.pow(1 - 0.165, dt * 60);
@@ -2528,8 +2724,8 @@ export class BookScene {
 
   /**
    * The cart's stack this frame: fills `cartPoses` (book index → one pose
-   * per copy, top copy first) and returns how far the page's own books have
-   * slid away to make room (0..1).
+   * per copy showing, top copy first) and returns how far the page's own
+   * books have slid away to make room (0..1).
    */
   private updateCart(cart: SceneCart, dt: number): number {
     const S = this.cartState;
@@ -2538,6 +2734,9 @@ export class BookScene {
     if (!S.open) {
       S.open = true;
       S.openedAt = now;
+      // Open before the scene came up (the cart's URL loaded): no page turns first.
+      S.nextDropAt = now + (cart.mix >= 0.999 ? CART_LEAD_LOADED : CART_LEAD);
+      S.seed = 0;
       S.pan.v = S.pan.vel = 0;
       S.scale.v = S.scale.vel = 0;
       this.cartLines.clear();
@@ -2545,73 +2744,77 @@ export class BookScene {
     S.mix = clamp(cart.mix, 0, 1);
     for (const poses of this.cartPoses.values()) this.cartPool.push(...poses);
     this.cartPoses.clear();
+    this.cartHoverBox.index = -1;
 
     const card = cart.card;
     const wide = card.w > 1 && card.h > 1;
     const wanted = cart.stack && wide ? cart.lines.filter((l) => l.qty > 0 && this.entries[l.index]) : [];
     const wantedAt = new Map(wanted.map((l, order) => [l.index, order]));
+    const reduced = this.reduced;
 
-    // Lines taken out of the cart shrink away; leaving the page, the whole stack slides away (top first).
-    // A line that has not risen yet just goes.
+    // Lines taken out of the cart: their copies rise away, one after another (top first). Leaving the page, the whole
+    // stack slides away instead (top first).
     let k = 0;
     for (const st of [...this.cartLines.values()].sort((a, b) => a.order - b.order)) {
       if (wantedAt.has(st.index) || st.goneAt !== null) continue;
-      if (st.risenAt === null) {
-        this.cartLines.delete(st.index);
+      if (!cart.stack) {
+        st.goneAt = now + k++ * 0.045;
         continue;
       }
-      st.exit = cart.stack ? "shrink" : "slide";
-      st.goneAt = now + (cart.stack ? 0 : k++ * 0.045);
+      let j = 0;
+      for (const c of st.copies) {
+        if (c.goneAt !== null) continue;
+        // One still waiting to drop in (or no motion wanted) just goes.
+        c.goneAt = c.bornAt === null || reduced ? -Infinity : now + j++ * CART_GONE_STAGGER;
+      }
     }
+    // The stack the cart opened with builds in its own places; copies that come later open a place as they fall.
+    const opening = now < S.openedAt + CART_LEAD;
     wanted.forEach((l, order) => {
       let st = this.cartLines.get(l.index);
       if (st && st.goneAt !== null) {
-        // Put back while it was leaving: it comes in again.
+        // Put back while the stack was sliding away (the cart opened again): it comes in again.
         this.cartLines.delete(l.index);
         st = undefined;
       }
       if (!st) {
-        st = {
-          index: l.index,
-          order,
-          // On opening one after another, once the page has turned; later straight away.
-          revealAt: Math.max(now, S.openedAt + CART_LEAD + order * CART_STAGGER),
-          risenAt: null,
-          y: null,
-          copies: [],
-          goneAt: null,
-          exit: "shrink",
-          pull: spring(0),
-        };
+        st = { index: l.index, order, copies: [], goneAt: null, dueAt: Math.max(now, S.openedAt + CART_LEAD), pull: spring(0) };
         this.cartLines.set(l.index, st);
       }
       st.order = order;
       const qty = Math.min(l.qty, CART_MAX_COPIES);
       const live = st.copies.filter((c) => c.goneAt === null);
-      for (let j = live.length; j < qty; j++) st.copies.push({ bornAt: st.risenAt === null ? -Infinity : now, goneAt: null });
-      for (let j = qty; j < live.length; j++) live[j].goneAt = now;
+      // More copies: on top of the line's own. Fewer: the top ones are taken out.
+      for (let j = live.length; j < qty; j++) {
+        st.copies.unshift({
+          seed: ++S.seed,
+          slot: opening,
+          bornAt: reduced ? -Infinity : null,
+          tuck: false,
+          fall: 0,
+          fallS: 0,
+          goneAt: null,
+          out: false,
+          y0: null,
+          lift: 0,
+        });
+      }
+      for (let j = 0; j < live.length - qty; j++) {
+        const c = live[j];
+        c.goneAt = c.bornAt === null || reduced ? -Infinity : now + j * CART_GONE_STAGGER;
+      }
     });
 
-    // Each copy's room in the pile, size and slide: a copy taken out shrinks away (and the pile closes up),
-    // one added grows into place, and leaving the cart the stack slides off to the left.
-    const look = (c: { bornAt: number; goneAt: number | null }, line: CartLineState) => {
-      if (c.goneAt !== null || (line.goneAt !== null && line.exit === "shrink")) {
-        const t = clamp((now - (c.goneAt ?? line.goneAt!)) / CART_SHRINK_S, 0, 1);
-        const k = 1 - easeInCubic(t);
-        return { room: k, size: k, slide: 0 };
-      }
-      if (line.goneAt !== null) return { room: 1, size: 1, slide: easeInCubic(clamp((now - line.goneAt) / CART_OUT_S, 0, 1)) };
-      if (c.bornAt === -Infinity) return { room: 1, size: 1, slide: 0 };
-      const t = clamp((now - c.bornAt) / CART_IN_S, 0, 1);
-      return { room: easeOutCubic(t), size: easeOutBack(t), slide: 0 };
-    };
-    // Gone for good: copies and lines that have shrunk or slid away.
+    // A copy taken out: how long it takes to be gone (risen away, its place closed up).
+    const outFor = (c: CartCopy) => (c.out ? Math.max(CART_PULL_S * 0.6 + CART_LIFT_S, CART_PULL_S + CART_CLOSE_S) : CART_LIFT_S);
+    // Gone for good: copies risen away, lines slid away or emptied.
     for (const st of [...this.cartLines.values()]) {
-      if (st.goneAt !== null && now - st.goneAt > (st.exit === "shrink" ? CART_SHRINK_S : CART_OUT_S)) {
-        this.cartLines.delete(st.index);
+      if (st.goneAt !== null) {
+        if (now - st.goneAt > CART_OUT_S) this.cartLines.delete(st.index);
         continue;
       }
-      st.copies = st.copies.filter((c) => c.goneAt === null || now - c.goneAt <= CART_SHRINK_S);
+      st.copies = st.copies.filter((c) => c.goneAt === null || (c.goneAt !== -Infinity && now - c.goneAt <= outFor(c)));
+      if (!st.copies.length && !wantedAt.has(st.index)) this.cartLines.delete(st.index);
     }
 
     /* -------- scale: the longest book spans most of the card; a tall pile shrinks a little, then pans -------- */
@@ -2634,49 +2837,82 @@ export class BookScene {
     if (wanted.length) {
       const byWidth = (cardW * CART_FILL * toFace) / longest;
       const goal = Math.max(byWidth * 0.62, Math.min(byWidth, (cardH * 0.78) / Math.max(1, thick)));
-      if (S.scale.v === 0 || this.reduced) {
+      if (S.scale.v === 0 || reduced) {
         S.scale.v = goal;
         S.scale.vel = 0;
       } else damp(S.scale, goal, 0.35, dt);
     }
     const s = S.scale.v || 1;
 
-    /* -------- the pile: risen lines stacked from the bottom of where the whole pile will lie -------- */
+    /* -------- dropping in: one copy after another from the bottom of the pile up -------- */
     const lines = [...this.cartLines.values()].sort((a, b) => a.order - b.order);
-    // Rising in, one after another, each once its cover and spine are in (or after 2.5 s regardless).
-    let prevRisen = -Infinity;
-    let waiting = false;
-    for (const st of lines) {
-      if (st.goneAt !== null) continue;
-      if (st.risenAt === null) {
-        const ready = this.entries[st.index].smallState === "done" || now >= st.revealAt + 2.5;
-        if (!waiting && ready && now >= st.revealAt && now >= prevRisen + CART_STAGGER) st.risenAt = now;
-        else waiting = true;
+    const shown = (c: CartCopy) => c.bornAt !== null && (c.goneAt === null || now < c.goneAt);
+    if (!reduced) {
+      let all = 0;
+      let building = false;
+      for (const st of lines) {
+        all += st.copies.length;
+        if (st.copies.some((c) => c.slot && c.bornAt === null)) building = true;
       }
-      if (st.risenAt !== null) prevRisen = st.risenAt;
+      // The stack building as the cart opens takes a second or so however many books; later copies come quicker.
+      const stagger = building ? clamp(1.1 / Math.max(1, all), 0.07, 0.13) : 0.1;
+      drop: for (let i = lines.length - 1; i >= 0; i--) {
+        const st = lines[i];
+        if (st.goneAt !== null) continue;
+        for (let j = st.copies.length - 1; j >= 0; j--) {
+          const c = st.copies[j];
+          if (c.bornAt !== null || c.goneAt !== null) continue;
+          // Each once its cover and spine are in (or after 2.5 s regardless), the ones under it first.
+          const ready = this.entries[st.index].smallState === "done" || now >= st.dueAt + 2.5;
+          if (!ready || now < S.nextDropAt) break drop;
+          c.bornAt = now;
+          // Books lying above its place already: it comes down in front of the pile, and slides back in.
+          c.tuck = st.copies.slice(0, j).some(shown) || lines.slice(0, i).some((o) => o.goneAt === null && o.copies.some(shown));
+          S.nextDropAt = now + stagger;
+        }
+      }
     }
-    const placed = lines.filter((st) => st.risenAt !== null);
+
+    // Each copy's room in the pile: kept while it waits (as the cart opens), else opening as it falls; closing up
+    // once a copy taken out has left it.
+    const roomOf = (c: CartCopy) => {
+      if (c.goneAt !== null && now >= c.goneAt) {
+        if (c.goneAt === -Infinity) return 0;
+        const t = now - c.goneAt;
+        if (c.out) {
+          const u = clamp((t - CART_PULL_S) / CART_CLOSE_S, 0, 1);
+          return 1 - u * u;
+        }
+        return 1 - easeInOutCubic(clamp(t / CART_LIFT_S, 0, 1));
+      }
+      if (c.slot || c.bornAt === -Infinity) return 1;
+      if (c.bornAt === null) return 0;
+      return easeInOutCubic(clamp((now - c.bornAt) / ((c.fallS || CART_FALL_S) * 0.8), 0, 1));
+    };
+
+    /* -------- the pile: lines stacked from the bottom of where it lies, centred on the card -------- */
     const heights = new Map<number, number>();
-    for (const st of placed) {
+    let pileH = 0;
+    for (const st of lines) {
       const T = this.caseThickness(this.entries[st.index]) * s;
-      heights.set(st.index, T * st.copies.reduce((n, c) => n + look(c, st).room, 0));
+      const h = T * st.copies.reduce((n, c) => n + roomOf(c), 0);
+      heights.set(st.index, h);
+      pileH += h;
     }
-    const finalH = thick * s;
     const centre = (cardY - cardH * 0.04) * toFace;
     const middleX = cardX * toFace;
     const avail = cardH * 0.86;
-    const range = Math.max(0, (finalH - avail) / 2);
-    // Pointing at a line pans a pile taller than the card to it.
-    let panGoal = 0;
-    let bottom = centre - finalH / 2;
+    const range = Math.max(0, (pileH - avail) / 2);
+    let bottom = centre - pileH / 2;
     const targets = new Map<number, number>();
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const st = placed[i];
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const st = lines[i];
       const h = heights.get(st.index) ?? 0;
       targets.set(st.index, bottom + h / 2);
       bottom += h;
     }
     // A pile taller than the card pans: to the line pointed at, else with the mouse over the card (top shows the top).
+    let panGoal = 0;
     let panning = false;
     if (range > 0 && cart.hover >= 0 && targets.has(cart.hover)) {
       panGoal = clamp(centre - targets.get(cart.hover)!, -range, range);
@@ -2690,46 +2926,104 @@ export class BookScene {
       }
     }
     if (!panning) panGoal = range > 0 ? clamp(S.pan.v, -range, range) : 0;
-    if (this.reduced) S.pan.v = panGoal;
+    if (reduced) S.pan.v = panGoal;
     else damp(S.pan, panGoal, 0.2, dt);
 
-    const settle = this.reduced ? 1 : 1 - Math.exp(-CART_SETTLE * dt);
-    for (const st of placed) {
+    // Above the card's top edge (where the canvas is cut off), at the spines' depth: books drop from there and rise
+    // away past it. Falling the card's height takes CART_FALL_S; shorter falls take less, as under gravity.
+    const cardTop = (cardY + cardH / 2) * toFace;
+    const gravity = (2 * cardH) / (CART_FALL_S * CART_FALL_S);
+    // The key light throws a book's shadow down (and to the right) onto the backdrop, the further the nearer the book
+    // is to the reader: a book comes in from, and goes away to, where that is out of sight too, past the card's top
+    // edge as seen on the backdrop (no shadow there without its book).
+    const wallZ = this.wall.position.z;
+    const wallTop = ((cardY + cardH / 2) * (this.camDist - wallZ)) / this.camDist;
+    const light = this.key.position;
+    const aim = this.key.target.position;
+    const slope = (light.y - aim.y) / Math.max(1, light.z - aim.z);
+    const box = this.cartHoverBox;
+    for (const st of lines) {
       const e = this.entries[st.index];
       const T = this.caseThickness(e) * s;
+      const W = e.w * s;
+      const len = e.book.dims.h * s;
       const h = heights.get(st.index) ?? 0;
-      const target = (targets.get(st.index) ?? centre) + S.pan.v;
-      if (st.y === null) {
-        // Rises in from below (at least its own height, as on Stripe Press).
-        st.y = target - Math.max(h, 0.3 * longest * s);
-      }
-      if (st.goneAt === null) st.y += (target - st.y) * settle;
-      if (this.reduced) st.y = st.goneAt === null ? target : st.y;
       damp(st.pull, st.goneAt === null && cart.hover === st.index ? 1 : 0, 0.16, dt);
-
-      const level = this.reduced ? 1 : easeOutCubic(clamp((now - (st.risenAt ?? now)) / CART_LEVEL_S, 0, 1));
-      this.cartTip.setFromAxisAngle(X_AXIS, CART_TIP * (1 - level));
       const pull = st.pull.v;
+      const slide = st.goneAt === null ? 0 : easeInCubic(clamp((now - st.goneAt) / CART_OUT_S, 0, 1));
+      // Clear of the card's top edge, however a book is tipped.
+      const above = cardTop + T + 0.25 * W;
+      // ...and its shadow too (a penumbra's width more), for a book brought `ahead` out in front of the pile.
+      const unseen =(ahead: number) => Math.max(above, wallTop + slope * (0.5 * W + 0.3 * pull * W + ahead - wallZ) + T / 2 + 0.1 * W + 2);
       const poses: Pose[] = [];
-      let top = st.y + h / 2;
-      st.copies.forEach((c, j) => {
-        const { room, size, slide } = look(c, st);
-        const cy = top - (room * T) / 2;
+      let top = (targets.get(st.index) ?? centre) + S.pan.v + h / 2;
+      for (const c of st.copies) {
+        const room = roomOf(c);
+        const slotY = top - (room * T) / 2;
         top -= room * T;
-        // A real pile is never quite square: each copy a little off, a little turned.
-        const hsh = hash01(e.book.id * 31 + j * 7);
-        const hsh2 = hash01(e.book.id * 17 + j * 13 + 5);
+        if (c.bornAt === null || c.goneAt === -Infinity) continue;
+        const hsh = hash01(e.book.id * 31 + c.seed * 7);
+        const hsh2 = hash01(e.book.id * 17 + c.seed * 13 + 5);
+        let dy = 0;
+        let dz = 0;
+        let tip = 0;
+        let wobble = 0;
+        if (c.goneAt !== null && now >= c.goneAt) {
+          // Taken out: slid out in front of the pile first if books lie on it, then up and away, spine first.
+          if (c.y0 === null) {
+            c.y0 = slotY;
+            c.out =
+              st.copies.slice(0, st.copies.indexOf(c)).some(shown) ||
+              lines.some((o) => o.order < st.order && o.goneAt === null && o.copies.some(shown));
+            c.lift = Math.max(above + T, unseen(c.out ? 1.05 * W : 0)) - slotY;
+          }
+          const t = now - c.goneAt;
+          const r = easeInCubic(clamp((t - (c.out ? CART_PULL_S * 0.6 : 0)) / CART_LIFT_S, 0, 1));
+          dy = c.y0 - slotY + c.lift * r;
+          dz = c.out ? 1.05 * W * easeOutCubic(clamp(t / CART_PULL_S, 0, 1)) : 0;
+          tip = -10 * deg * r;
+        } else if (c.bornAt !== -Infinity) {
+          const t = now - c.bornAt;
+          if (c.fallS === 0) {
+            c.fall = Math.max(T, unseen(c.tuck ? 1.05 * W : 0) - slotY);
+            c.fallS = clamp(Math.sqrt((2 * c.fall) / gravity), 0.22, 0.9);
+          }
+          const u = clamp(t / c.fallS, 0, 1);
+          if (c.tuck) {
+            // Brought down in front of the pile, slowing to its place, then slid back into it.
+            dy = c.fall * (1 - easeOutCubic(u));
+            dz = 1.05 * W * (1 - easeInOutCubic(clamp((t - c.fallS) / CART_TUCK_S, 0, 1)));
+            tip = CART_DROP_TIP * 0.5 * (1 - u);
+          } else {
+            // Falling, gathering speed, tipped a little and levelling out as it lands; then a little bounce.
+            dy = c.fall * (1 - u * u);
+            const b = (t - c.fallS) / CART_BOUNCE_S;
+            if (b > 0 && b < 1) dy += CART_BOUNCE * T * 4 * b * (1 - b);
+            tip = CART_DROP_TIP * (0.7 + 0.3 * hsh) * (1 - u * u);
+          }
+          wobble = (hsh2 - 0.5) * 8 * deg * (1 - u);
+        }
         const p = this.cartPool.pop() ?? { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scale: 1 };
         p.pos.set(
-          middleX + (hsh - 0.5) * 0.03 * e.book.dims.h * s + pull * 0.035 * e.book.dims.h * s - slide * (cardW * 0.72 + e.book.dims.h * s),
-          cy,
-          pull * 0.3 * e.w * s,
+          middleX + (hsh - 0.5) * 0.03 * len + pull * 0.035 * len - slide * (cardW * 0.72 + len),
+          slotY + dy,
+          pull * 0.3 * W + dz,
         );
-        this.cartYaw.setFromAxisAngle(Y_AXIS, (hsh2 - 0.5) * 2.6 * deg);
+        // A real pile is never quite square: each copy a little off, a little turned.
+        this.cartTip.setFromAxisAngle(X_AXIS, tip);
+        this.cartYaw.setFromAxisAngle(Y_AXIS, (hsh2 - 0.5) * 2.6 * deg + wobble);
         p.quat.copy(this.cartTip).multiply(this.cartYaw).multiply(CART_Q);
-        p.scale = Math.max(1e-3, s * size);
+        p.scale = s;
         poses.push(p);
-      });
+        // The line pointed at: where its copies lie (for what is shown beside it).
+        if (cart.hover === st.index && st.goneAt === null && c.goneAt === null && dy === 0 && dz === 0) {
+          const lo = box.index === st.index ? box.min : box.min.set(Infinity, Infinity, Infinity);
+          const hi = box.index === st.index ? box.max : box.max.set(-Infinity, -Infinity, -Infinity);
+          box.index = st.index;
+          lo.set(Math.min(lo.x, p.pos.x - len / 2), Math.min(lo.y, p.pos.y - T / 2), Math.min(lo.z, p.pos.z - W / 2));
+          hi.set(Math.max(hi.x, p.pos.x + len / 2), Math.max(hi.y, p.pos.y + T / 2), Math.max(hi.z, p.pos.z + W / 2));
+        }
+      }
       if (poses.length) this.cartPoses.set(st.index, poses);
     }
     return easeInCubic(S.mix);
@@ -2792,6 +3086,7 @@ export class BookScene {
 
   render(frame: SceneFrame) {
     if (!this.layout || this.disposed) return;
+    this.lastFrame = frame;
     const n = this.entries.length;
     const dt = clamp(frame.dt, 0, 0.05);
     if (this.quality.tier === "low" && this.featuredCount > 0) {
@@ -2806,8 +3101,10 @@ export class BookScene {
     }
     const F = this.featuredCount;
     const instant = this.reduced;
-    const det = frame.detail && frame.detail.mix > 0 ? frame.detail : null;
+    // (A book handed over by another page is on its way from the start.)
+    const det = frame.detail && (frame.detail.mix > 0 || frame.detail.from) ? frame.detail : null;
     this.detailMix = det ? clamp(det.mix, 0, 1) : 0;
+    this.carried = !!det?.from;
     this.detailItems.clear();
     if (det) for (const it of det.items) this.detailItems.set(it.index, it);
 
@@ -3153,7 +3450,9 @@ export class BookScene {
           onPanel = true;
           const p = this.detPose;
           this.detailPose(e, item, dt, p);
-          if (e.index === det.origin && det.mix < 1 && visible) {
+          // The opened book comes over from where it stood: here (the tour, the shelf), or on another page's shelf.
+          if (e.index === det.origin && det.mix < 1 && (visible || det.from)) {
+            if (det.from) this.placeCarried(e, det.from);
             const k = det.mix;
             e.group.position.lerp(p.pos, k);
             e.group.quaternion.slerp(p.quat, k);
@@ -3218,6 +3517,7 @@ export class BookScene {
         }
       }
       if (!onPanel) e.onPanel = false;
+      if (e.index === this.leaveOut) visible = false;
       e.group.visible = visible;
       if (!visible) {
         e.turnAngle = Number.NaN;
@@ -3313,7 +3613,12 @@ export class BookScene {
 
   /* --------------------------- dispose ----------------------------- */
 
-  dispose() {
+  /**
+   * `release` also gives the GPU context back now rather than whenever the canvas is collected (browsers keep only a
+   * handful alive): for a canvas thrown away with the scene. A canvas that stays in the page — a route the router
+   * keeps hidden and shows again — must keep its context, or the next scene made on it fails.
+   */
+  dispose({ release = false }: { release?: boolean } = {}) {
     this.disposed = true;
     this.abort.abort();
     for (const e of this.entries) {
@@ -3342,5 +3647,6 @@ export class BookScene {
     this.wall.material.dispose();
     this.scene.environment?.dispose();
     this.renderer.dispose();
+    if (release) this.renderer.forceContextLoss();
   }
 }

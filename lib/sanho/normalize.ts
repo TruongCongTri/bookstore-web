@@ -36,9 +36,12 @@ export interface RawProduct {
 export interface RawPost {
   id: number;
   date: string;
+  modified?: string;
+  slug: string;
   link: string;
   title: { rendered: string };
   excerpt: { rendered: string };
+  content?: { rendered: string };
   _embedded?: {
     "wp:featuredmedia"?: Array<{
       source_url?: string;
@@ -641,6 +644,7 @@ export function normalizeProduct(p: RawProduct): Book {
     format,
     tag,
     categories,
+    shelf: null,
     isNew: catSlugs.has("sach-moi-phat-hanh"),
     isKids,
     comingSoon,
@@ -677,21 +681,46 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * An upload's address with its file name composed (NFC). Posts often give
+ * their pictures' names decomposed (a letter, then its accents), which the
+ * site answers with a 404; the same name composed is found.
+ */
+export function composedUpload(url: string): string {
+  try {
+    const u = new URL(url);
+    u.pathname = encodeURI(decodeURI(u.pathname).normalize("NFC"));
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** A WordPress slug as it reads (WordPress keeps letters beyond ASCII percent-encoded). */
+function decodeSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 export function normalizePost(p: RawPost): Post {
   const media = p._embedded?.["wp:featuredmedia"]?.[0];
   let image: RemoteImage | null = null;
   if (media?.source_url) {
+    const src = composedUpload(media.source_url);
     const sizes = Object.values(media.media_details?.sizes ?? {})
       .filter((s) => s?.source_url && s.width)
-      .map((s) => ({ src: s.source_url, w: s.width }))
+      .map((s) => ({ src: composedUpload(s.source_url), w: s.width }))
       .sort((a, b) => a.w - b.w);
     image = {
-      src: media.source_url,
+      src,
       width: media.media_details?.width ?? 0,
       height: media.media_details?.height ?? 0,
       alt: decodeEntities(media.alt_text ?? ""),
-      sm: pickRendition(sizes, 300, media.source_url),
-      lg: pickRendition(sizes, 768, media.source_url),
+      sm: pickRendition(sizes, 300, src),
+      lg: pickRendition(sizes, 768, src),
     };
   }
   const terms = (p._embedded?.["wp:term"] ?? []).flat();
@@ -702,6 +731,7 @@ export function normalizePost(p: RawPost): Post {
 
   return {
     id: p.id,
+    slug: decodeSlug(p.slug),
     title: htmlToText(p.title.rendered),
     excerpt: truncateAtSentence(htmlToText(p.excerpt.rendered).replace(/\s*\[…\]\s*$|\s*\[&hellip;\]\s*$/, "").replace(/\n+/g, " "), 300),
     date: p.date,

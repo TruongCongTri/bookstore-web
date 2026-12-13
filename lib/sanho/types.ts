@@ -12,6 +12,8 @@ export interface RemoteImage {
   lg: string;
 }
 
+import type { ShelfSlug } from "./shelves";
+
 export type BookFormat = "paperback" | "hardcover";
 
 export interface Book {
@@ -35,6 +37,8 @@ export interface Book {
   /** Short label shown next to titles, e.g. "Bìa mềm" or a category. */
   tag: string;
   categories: { slug: string; name: string }[];
+  /** The shelf it wears (`/tu-sach/<slug>`, `shelves.ts`): its creature on its pages; null for none (the coral). */
+  shelf: ShelfSlug | null;
   isNew: boolean;
   isKids: boolean;
   comingSoon: boolean;
@@ -140,6 +144,8 @@ export interface BookDesign {
 
 export interface Post {
   id: number;
+  /** Its address on the blog, and here: `/diem-sach/<slug>`. */
+  slug: string;
   title: string;
   excerpt: string;
   date: string;
@@ -148,9 +154,44 @@ export interface Post {
   image: RemoteImage | null;
 }
 
+/** What a post is, by its categories on the blog (a review that is also news is a review). */
+export type PostKind = "review" | "event" | "release" | "promotion" | "news";
+
+/** Running text in a post: words, bold and italic runs, links (absolute URLs) and line breaks. */
+export type PostInline = string | { t: "b" | "i"; c: PostInline[] } | { t: "a"; href: string; c: PostInline[] } | { t: "br" };
+
+/** A picture in a post (one of sanhobooks.com's uploads); width and height are 0 when the post doesn't give them. */
+export interface PostImage {
+  src: string;
+  width: number;
+  height: number;
+  alt: string;
+}
+
+/** A post's body, cut down to what the review page sets (lib/sanho/postBody.ts). */
+export type PostBlock =
+  | { t: "p"; c: PostInline[] }
+  /** A section heading; `minor` for the lesser ones (and paragraphs that are a bold line alone). */
+  | { t: "h"; minor: boolean; c: PostInline[] }
+  | { t: "list"; ordered: boolean; items: PostInline[][] }
+  | { t: "quote"; c: PostInline[][] }
+  | { t: "figure"; image: PostImage; caption: PostInline[] }
+  | { t: "audio"; src: string };
+
+/** A post on the San Hô blog, whole: its page here (`/diem-sach/<slug>`). */
+export interface BlogPost extends Post {
+  kind: PostKind;
+  modified: string;
+  /** Minutes to read it. */
+  minutes: number;
+  body: PostBlock[];
+}
+
 export interface FeaturedEntry {
   /** Index into `HomeData.books`. */
   index: number;
+  /** The shelf whose section of the tour this is (lib/sanho/highlights.ts). */
+  shelf: ShelfSlug;
   backdrop: RemoteImage;
 }
 

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { useLenis } from "./SmoothScroll";
-import { useHome } from "./store";
 
 const PAD = 4; // px clear of the window's top and bottom edge
 const MIN_THUMB = 44;
@@ -11,13 +10,13 @@ const IDLE_MS = 1100;
 /**
  * The page's scrollbar for mouse users, in place of the native one: a thin
  * thumb at the right edge in the accent colour (in "Màu sách", the current
- * book's colour; light over the dark reviews section). It follows Lenis's
- * smoothed position, shows while scrolling or when the pointer comes near,
- * fades when idle, widens on hover, and can be dragged or clicked.
+ * book's colour; light over a dark section, `tone="night"`). It follows
+ * Lenis's smoothed position, shows while scrolling or when the pointer comes
+ * near, fades when idle, widens on hover, and can be dragged or clicked. Any
+ * page inside a <SmoothScroll> can have it.
  */
-export function ScrollBar() {
+export function ScrollBar({ tone }: { tone?: "night" }) {
   const lenis = useLenis();
-  const section = useHome((s) => s.section);
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
 
@@ -122,7 +121,7 @@ export function ScrollBar() {
   }, [lenis]);
 
   return (
-    <div ref={trackRef} className="sb" data-ui data-tone={section === "reviews" ? "night" : undefined} aria-hidden>
+    <div ref={trackRef} className="sb" data-ui data-tone={tone} aria-hidden>
       <div ref={thumbRef} className="sb-thumb" data-cursor="pointer" />
     </div>
   );

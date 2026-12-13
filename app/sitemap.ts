@@ -1,22 +1,43 @@
 import type { MetadataRoute } from "next";
-import { getBooks } from "@/lib/sanho/catalog";
-import { absolute } from "@/lib/site";
+import { getBlog, getBooks } from "@/lib/sanho/catalog";
+import { SHELVES, SHELVES_PATH, booksOn, shelfPath } from "@/lib/sanho/shelves";
+import { absolute, BLOG_PATH } from "@/lib/site";
 
 /**
- * Every page worth finding: the home page, each book's page (with its cover,
- * so it can show in image results) and the policy pages. The cart is left out
- * (it's per browser). Rebuilt with the catalogue (hourly).
+ * Every page worth finding: the home page, the shelves (the reef and each
+ * shelf, with its covers), each book's page (with its cover, so it can show in
+ * image results), Điểm sách and each of its posts (with its picture, and when
+ * it last changed) and the policy pages. The cart is left out (it's per
+ * browser). Rebuilt with the catalogue (hourly).
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const books = await getBooks();
+  // The blog is a nice-to-have: without it the sitemap still lists the shop.
+  const [books, posts] = await Promise.all([getBooks(), getBlog().catch(() => [])]);
   return [
     { url: absolute("/"), changeFrequency: "daily", priority: 1 },
+    { url: absolute(SHELVES_PATH), changeFrequency: "weekly", priority: 0.7 },
+    ...SHELVES.map((s) => ({
+      url: absolute(shelfPath(s.slug)),
+      changeFrequency: "weekly" as const,
+      priority: 0.7,
+      images: booksOn(s, books)
+        .slice(0, 4)
+        .map((b) => b.cover.lg || b.cover.src),
+    })),
     ...books.map((b) => ({
       url: absolute(`/book/${b.slug}`),
       changeFrequency: "weekly" as const,
       // In print and on sale first; coming soon next; sold out last.
       priority: b.comingSoon ? 0.7 : b.inStock ? 0.8 : 0.5,
       images: [b.cover.lg || b.cover.src],
+    })),
+    { url: absolute(BLOG_PATH), changeFrequency: "weekly", priority: 0.6 },
+    ...posts.map((p) => ({
+      url: absolute(`${BLOG_PATH}/${p.slug}`),
+      lastModified: p.modified,
+      changeFrequency: "monthly" as const,
+      priority: 0.5,
+      ...(p.image ? { images: [p.image.lg || p.image.src] } : {}),
     })),
     ...["dieu-khoan", "bao-mat", "doi-tra", "van-chuyen"].map((p) => ({
       url: absolute(`/${p}`),

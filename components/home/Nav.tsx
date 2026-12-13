@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";
+import { useCartInAir } from "@/lib/cartFlight";
 import { isFiltered, matchBooks, type ShelfFilter } from "@/lib/catalogFilter";
 import gsap from "gsap";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import type { Book } from "@/lib/sanho/types";
+import { shelfBySlug } from "@/lib/sanho/shelves";
+import type { Book, FeaturedEntry } from "@/lib/sanho/types";
+import { BLOG_PATH } from "@/lib/site";
+import { PageLink } from "@/components/transitions/PageLink";
 import { CoralMark } from "./CoralMark";
 import { useHome, useHomeActions, useHomeStore, type Theme } from "./store";
 
@@ -98,15 +102,21 @@ function useShelfCount(books: Book[], filter: ShelfFilter) {
   return useMemo(() => (isFiltered(filter) ? matchBooks(books, books.map((_, i) => i), filter).length : null), [books, filter]);
 }
 
-export function Nav({ books }: { books: Book[] }) {
+export function Nav({ books, featured }: { books: Book[]; featured: FeaturedEntry[] }) {
   const cartView = useHome((s) => s.cartView);
   const current = useHome((s) => s.current);
   const section = useHome((s) => s.section);
   const stageActive = useHome((s) => s.stageActive);
   const detail = useHome((s) => s.detail);
   const detailReturn = useHome((s) => s.detailReturn);
+  // Opened from one of the shelves' pages: Esc goes back there, and says so.
+  const shelfTitle = useHome((s) => s.scope?.title ?? null);
+  const cartFrom = useHome((s) => s.cartFrom);
   const actions = useHomeActions();
   const count = useHome((s) => s.cart.length);
+  // Copies on their way into the cart (lib/cartFlight.ts) are counted as they land.
+  const inAir = useCartInAir();
+  const shown = Math.max(0, count - inAir);
   const countRef = useRef<HTMLSpanElement>(null);
   const firstCount = useRef(true);
 
@@ -116,17 +126,22 @@ export function Nav({ books }: { books: Book[] }) {
       return;
     }
     gsap.fromTo(countRef.current, { yPercent: -60, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.45, ease: "back.out(2)" });
-  }, [count]);
+  }, [shown]);
 
   const tone = !cartView && section === "reviews" ? "light" : "dark";
   // A searched or filtered shelf says so (and how many books it shows).
   const filter = useHome((s) => s.filter);
   const shelfCount = useShelfCount(books, filter);
+  // The tour is a section per shelf, and says whose (the book in front is that section's).
+  const tourSlug = !cartView && section === "featured" ? featured[current]?.shelf : undefined;
+  const tourShelf = tourSlug ? shelfBySlug(tourSlug) : undefined;
   const label = cartView
     ? copy.cart
-    : section === "shelf" && shelfCount !== null
-      ? `${copy.catalog.filteredShelf} · ${shelfCount}/${books.length}`
-      : copy.sectionLabels[section];
+    : tourShelf
+      ? `${copy.sectionLabels.featured} · ${tourShelf.title}`
+      : section === "shelf" && shelfCount !== null
+        ? `${copy.catalog.filteredShelf} · ${shelfCount}/${books.length}`
+        : copy.sectionLabels[section];
   // While the 3D stage fills the screen the nav is see-through (books can fly
   // past it); once the page scrolls on, content slides under a solid bar —
   // over the footer, the endpaper (`.endpaper` gives it the paper's colours).
@@ -164,19 +179,27 @@ export function Nav({ books }: { books: Book[] }) {
           San Hô Books
         </Link>
         <div className="relative flex items-center gap-4">
+          {/* The shelves' pages, and the blog's. */}
+          <PageLink href="/tu-sach" className="t-label hidden px-1 py-0.5 underline-offset-4 hover:underline min-[480px]:inline-block">
+            [ {upper(copy.nav.shelves)} ]
+          </PageLink>
+          <PageLink href={BLOG_PATH} className="t-label hidden px-1 py-0.5 underline-offset-4 hover:underline min-[640px]:inline-block">
+            [ {upper(copy.nav.reviews)} ]
+          </PageLink>
           {/* The cart page (and back); in coral once there is something in it (coral marks what you act on). */}
           <button
             type="button"
             data-cart-button
+            data-cart-target
             aria-label={`${copy.cartPage.open}: ${count}`}
             aria-current={cartView ? "page" : undefined}
             onClick={() => (cartView ? actions.closeCart() : actions.openCart())}
-            className={`t-label flex items-center gap-1 px-1 py-0.5 transition-colors duration-300 ${count > 0 || cartView ? "bg-coral text-on-coral" : ""}`}
+            className={`t-label flex items-center gap-1 px-1 py-0.5 transition-colors duration-300 ${shown > 0 || cartView ? "bg-coral text-on-coral" : ""}`}
           >
             [ {upper(copy.cart)}{" "}
             <span className="inline-block overflow-hidden">
               <span ref={countRef} className="inline-block tabular-nums">
-                {count}
+                {shown}
               </span>
             </span>{" "}
             ]
@@ -186,7 +209,15 @@ export function Nav({ books }: { books: Book[] }) {
       <div className="relative flex h-[calc(var(--nav-h)*0.42)] items-center justify-between">
         <span className="t-label relative block overflow-hidden">
           <span key={label} className="block animate-[label-in_0.6s_var(--ease-out-expo)_both]">
-            [ {upper(label)} ]
+            {tourShelf ? (
+              // On the narrowest phones the shelf goes by its name alone.
+              <>
+                [ {upper(copy.sectionLabels.featured)} · <span className="max-[419px]:hidden">{upper("Tủ sách")} </span>
+                {upper(tourShelf.name)} ]
+              </>
+            ) : (
+              <>[ {upper(label)} ]</>
+            )}
           </span>
         </span>
         {/* The cart: back to the page it was opened over (Esc), over its column. */}
@@ -199,9 +230,15 @@ export function Nav({ books }: { books: Book[] }) {
             <span className="block animate-[label-in_0.6s_var(--ease-out-expo)_0.2s_both]">
               ←{" "}
               <span className="hidden min-[900px]:inline">
-                {detail ? copy.cartPage.backDetail : detailReturn === "shelf" ? copy.cartPage.backShelf : copy.cartPage.backHome}
+                {detail
+                  ? copy.cartPage.backDetail
+                  : cartFrom
+                    ? `${copy.backTo} ${cartFrom}`
+                    : detailReturn === "shelf"
+                      ? copy.cartPage.backShelf
+                      : copy.cartPage.backHome}
               </span>
-              <span className="min-[900px]:hidden">{detail ? books[current]?.title ?? "" : "Trang chủ"}</span>
+              <span className="min-[900px]:hidden">{detail ? books[current]?.title ?? "" : (cartFrom ?? "Trang chủ")}</span>
             </span>
           </button>
         )}
@@ -214,8 +251,10 @@ export function Nav({ books }: { books: Book[] }) {
           >
             <span className="block animate-[label-in_0.6s_var(--ease-out-expo)_0.2s_both]">
               ←{" "}
-              <span className="hidden min-[900px]:inline">{detailReturn === "shelf" ? copy.detail.backShelf : copy.detail.backHome}</span>
-              <span className="min-[900px]:hidden">{detailReturn === "shelf" ? "Tủ sách" : "Trang chủ"}</span>
+              <span className="hidden min-[900px]:inline">
+                {shelfTitle ? `${copy.backTo} ${shelfTitle}` : detailReturn === "shelf" ? copy.detail.backShelf : copy.detail.backHome}
+              </span>
+              <span className="min-[900px]:hidden">{shelfTitle ?? (detailReturn === "shelf" ? "Tủ sách" : "Trang chủ")}</span>
             </span>
           </button>
         )}

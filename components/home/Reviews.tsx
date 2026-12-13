@@ -1,10 +1,14 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { copy } from "@/lib/copy";
 import { formatDate, upper } from "@/lib/format";
+import { planTransition, runTransition } from "@/lib/pageTransition";
 import type { Post } from "@/lib/sanho/types";
+import { BLOG_PATH } from "@/lib/site";
+import { PageLink } from "@/components/transitions/PageLink";
 import { CoralMark } from "./CoralMark";
 
 /** Card glide, neighbour dimming and the details crossfade share this curve. */
@@ -29,7 +33,9 @@ const subscribeReducedMotion = (onChange: () => void) => {
  * Book reviews and news from the San Hô blog, laid out like a film reel:
  * the active card stands in the middle (first and last flush to the edges),
  * its neighbours peek in dimmed, and the details below slide across when the
- * card changes. Drag, click a neighbour, or use the arrow keys.
+ * card changes. Drag, click a neighbour, or use the arrow keys. The active
+ * card (and "Đọc tiếp") opens its post on Điểm sách, the card becoming the
+ * post's picture.
  */
 export function Reviews({ posts }: { posts: Post[] }) {
   const count = posts.length;
@@ -43,6 +49,18 @@ export function Reviews({ posts }: { posts: Post[] }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef({ id: -1, x: 0, y: 0, moved: false, horizontal: false });
   const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+  const router = useRouter();
+  /** The active card and its title, to become the post's picture and headline. */
+  const lend = () => ({
+    pic: stageRef.current?.querySelector("[aria-current]") ?? null,
+    title: sectionRef.current?.querySelector("[data-reel-title]:not([aria-hidden] *)") ?? null,
+  });
+  const open = (post: Post) => {
+    const href = `${BLOG_PATH}/${post.slug}`;
+    const plan = planTransition(href, lend());
+    if (plan) runTransition(plan, () => router.push(href));
+    else router.push(href);
+  };
 
   const mobile = width > 0 && width <= MOBILE_MAX;
   const edge = width > 0 && width < 768 ? 8 : 16;
@@ -199,8 +217,11 @@ export function Reviews({ posts }: { posts: Post[] }) {
           <CoralMark grow sway />
         </div>
       </div>
-      <div className="border-t border-on-night/35 pt-[9px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-on-night/35 pt-[9px]">
         <p className="t-label text-[11px]">[ {upper(copy.reviews.label)} ]</p>
+        <PageLink href={BLOG_PATH} className="t-label text-[11px] underline underline-offset-4 hover:decoration-2">
+          {upper(copy.reviews.all)} →
+        </PageLink>
       </div>
       <h2
         id="home-reviews-title"
@@ -268,7 +289,7 @@ export function Reviews({ posts }: { posts: Post[] }) {
                     drag.current.moved = false;
                     return;
                   }
-                  if (isActive) window.open(p.link, "_blank", "noopener,noreferrer");
+                  if (isActive) open(p);
                   else select(i);
                 }}
               >
@@ -290,7 +311,7 @@ export function Reviews({ posts }: { posts: Post[] }) {
 
       {/* Details: the new text slides in from the side it came from; the old one slides out the other way. */}
       <div data-reveal-item className="relative mt-[10px] min-h-[120px] overflow-hidden border-t border-on-night/35 pt-2 min-[900px]:mt-4">
-        <ReviewDetails key={`in-${active}`} post={posts[active]} mode={outgoing ? "in" : "still"} dir={outgoing?.dir ?? 1} />
+        <ReviewDetails key={`in-${active}`} post={posts[active]} mode={outgoing ? "in" : "still"} dir={outgoing?.dir ?? 1} lend={lend} />
         {outgoing && outgoing.index !== active && (
           <ReviewDetails
             key={`out-${outgoing.index}-${active}`}
@@ -310,11 +331,13 @@ function ReviewDetails({
   mode,
   dir,
   onDone,
+  lend,
 }: {
   post: Post;
   mode: "in" | "out" | "still";
   dir: number;
   onDone?: () => void;
+  lend?: () => { pic?: Element | null; title?: Element | null };
 }) {
   return (
     <div
@@ -329,7 +352,9 @@ function ReviewDetails({
       }}
     >
       <div>
-        <h3 className="mb-1.5 text-[26px] leading-none min-[900px]:text-[30px] min-[900px]:leading-[1.1]">{post.title}</h3>
+        <h3 data-reel-title className="mb-1.5 text-[26px] leading-none min-[900px]:text-[30px] min-[900px]:leading-[1.1]">
+          {post.title}
+        </h3>
         <p className="text-[16px]">
           <em className="text-[12px] italic">{copy.reviews.by}</em>{" "}
           <span className="font-mono text-[13px] uppercase tracking-[-0.02em]">{copy.brand}</span>
@@ -350,14 +375,14 @@ function ReviewDetails({
           </span>
         </p>
       </div>
-      <a
-        href={post.link}
-        target="_blank"
-        rel="noopener noreferrer"
+      <PageLink
+        href={`${BLOG_PATH}/${post.slug}`}
+        lend={lend}
+        tabIndex={mode === "out" ? -1 : undefined}
         className="mt-4 justify-self-start rounded-full border border-on-night px-[18px] pb-[7px] pt-2 text-[13px] leading-none transition-colors duration-200 hover:bg-on-night hover:text-night min-[900px]:mt-1.5 min-[900px]:justify-self-end min-[900px]:px-[26px] min-[900px]:pb-[10px] min-[900px]:pt-3 min-[900px]:text-[16px]"
       >
         + {copy.reviews.readMore} +
-      </a>
+      </PageLink>
     </div>
   );
 }

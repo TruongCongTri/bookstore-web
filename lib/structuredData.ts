@@ -1,11 +1,13 @@
-import type { Book } from "./sanho/types";
-import { absolute, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "./site";
+import { SHELVES_PATH, shelfBySlug, shelfPath, type Shelf } from "./sanho/shelves";
+import type { BlogPost, Book, Post } from "./sanho/types";
+import { absolute, BLOG_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "./site";
 
 /*
  * Structured data (schema.org JSON-LD) for search engines: the shop and its
- * search box on the home page, with the books on its shelf; and on a book's
+ * search box on the home page, with the books on its shelf; on a book's
  * page the book itself — a book and a product on sale, with its price and
- * stock — and where it sits in the site.
+ * stock — and where it sits in the site (on its shelf); on the shelves'
+ * pages, each shelf and its books; on Điểm sách, the blog and each post.
  */
 
 const STORE = { "@type": "BookStore", "@id": `${SITE_URL}/#store`, name: SITE_NAME, url: absolute("/") } as const;
@@ -41,10 +43,8 @@ export function homeJsonLd(books: Book[]) {
         },
       },
       {
-        "@type": "ItemList",
         name: "Tủ sách San Hô Books",
-        numberOfItems: books.length,
-        itemListElement: books.map((b, i) => ({ "@type": "ListItem", position: i + 1, url: absolute(`/book/${b.slug}`), name: b.title })),
+        ...bookList(books),
       },
     ],
   };
@@ -59,6 +59,7 @@ export function bookJsonLd(book: Book) {
   const isbn = book.isbn?.replace(/[^0-9Xx]/g, "") || null;
   const names = [...new Set([book.englishTitle, book.subtitle].filter((n): n is string => !!n && n !== book.title))];
   const people = (s: string | null) => (s ? s.split(/\s*,\s*/).filter(Boolean).map((name) => ({ "@type": "Person", name })) : undefined);
+  const shelf = book.shelf ? shelfBySlug(book.shelf) : undefined;
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -93,10 +94,142 @@ export function bookJsonLd(book: Book) {
       },
       {
         "@type": "BreadcrumbList",
-        itemListElement: [
-          { "@type": "ListItem", position: 1, name: SITE_NAME, item: absolute("/") },
-          { "@type": "ListItem", position: 2, name: book.title, item: url },
-        ],
+        itemListElement: crumbs([
+          [SITE_NAME, absolute("/")],
+          ...(shelf ? ([[shelf.title, absolute(shelfPath(shelf.slug))]] as const) : []),
+          [book.title, url],
+        ]),
+      },
+    ],
+  };
+}
+
+const crumbs = (items: readonly (readonly [string, string])[]) =>
+  items.map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item }));
+
+const bookList = (books: Book[]) => ({
+  "@type": "ItemList",
+  numberOfItems: books.length,
+  itemListElement: books.map((b, i) => ({ "@type": "ListItem", position: i + 1, url: absolute(`/book/${b.slug}`), name: b.title })),
+});
+
+/** A shelf's page: a collection of books, and the breadcrumb to it. */
+export function shelfJsonLd(shelf: Shelf, books: Book[], description: string) {
+  const url = absolute(shelfPath(shelf.slug));
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${url}#page`,
+        url,
+        name: shelf.title,
+        alternateName: shelf.english,
+        description,
+        inLanguage: "vi",
+        isPartOf: { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: SITE_NAME, url: absolute("/") },
+        mainEntity: bookList(books),
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: crumbs([
+          [SITE_NAME, absolute("/")],
+          ["Tủ sách", absolute(SHELVES_PATH)],
+          [shelf.title, url],
+        ]),
+      },
+    ],
+  };
+}
+
+/** The shelves' page: the list of shelves. */
+export function shelvesJsonLd(shelves: { shelf: Shelf; count: number }[], description: string) {
+  const url = absolute(SHELVES_PATH);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${url}#page`,
+        url,
+        name: "Tủ sách San Hô Books",
+        description,
+        inLanguage: "vi",
+        isPartOf: { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: SITE_NAME, url: absolute("/") },
+        mainEntity: {
+          "@type": "ItemList",
+          numberOfItems: shelves.length,
+          itemListElement: shelves.map(({ shelf }, i) => ({ "@type": "ListItem", position: i + 1, url: absolute(shelfPath(shelf.slug)), name: shelf.title })),
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: crumbs([
+          [SITE_NAME, absolute("/")],
+          ["Tủ sách", url],
+        ]),
+      },
+    ],
+  };
+}
+
+/** Điểm sách: the blog (its posts, newest first) and the breadcrumb to it. */
+export function blogJsonLd(posts: Post[], description: string) {
+  const url = absolute(BLOG_PATH);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Blog",
+        "@id": `${url}#blog`,
+        url,
+        name: "Điểm sách — San Hô Books",
+        description,
+        inLanguage: "vi",
+        publisher: { "@id": STORE["@id"] },
+        blogPost: posts.map((p) => ({ "@type": "BlogPosting", headline: p.title, url: absolute(`${BLOG_PATH}/${p.slug}`), datePublished: p.date })),
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: crumbs([
+          [SITE_NAME, absolute("/")],
+          ["Điểm sách", url],
+        ]),
+      },
+    ],
+  };
+}
+
+/** A post: the article (its words, its picture, when it was written and changed) and where it sits. */
+export function blogPostJsonLd(post: BlogPost) {
+  const url = absolute(`${BLOG_PATH}/${post.slug}`);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BlogPosting",
+        "@id": `${url}#post`,
+        url,
+        headline: plain(post.title, 110),
+        description: plain(post.excerpt, 300),
+        datePublished: post.date,
+        dateModified: post.modified,
+        inLanguage: "vi",
+        ...(post.image ? { image: post.image.src } : {}),
+        ...(post.category ? { articleSection: post.category } : {}),
+        timeRequired: `PT${post.minutes}M`,
+        author: { "@id": STORE["@id"], "@type": "Organization", name: SITE_NAME },
+        publisher: { "@id": STORE["@id"] },
+        isPartOf: { "@id": `${absolute(BLOG_PATH)}#blog` },
+        sameAs: post.link,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: crumbs([
+          [SITE_NAME, absolute("/")],
+          ["Điểm sách", absolute(BLOG_PATH)],
+          [post.title, url],
+        ]),
       },
     ],
   };

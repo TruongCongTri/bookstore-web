@@ -2,6 +2,12 @@
 export const copy = {
   brand: "San Hô Books",
   siteHeading: "San Hô Books — sách hay cho độc giả Việt: sách mới, nổi bật và toàn bộ tủ sách",
+  nav: {
+    /** The shelves' pages (/tu-sach). */
+    shelves: "Tủ sách",
+    /** The blog (/diem-sach). */
+    reviews: "Điểm sách",
+  },
   /** While the 3D shelf is made ready. */
   stageLoading: "Đang bày sách lên kệ",
   sectionLabels: {
@@ -57,6 +63,8 @@ export const copy = {
     soon: "sắp phát hành",
     buyOnline: "Xem trên sanhobooks.com",
     translator: "Dịch",
+    /** A book on no shelf: its chip leads to every shelf. */
+    allShelves: "Các tủ sách San Hô",
     hardcover: "Bìa cứng",
     paperback: "Bìa mềm",
     printed: "Sách in",
@@ -99,6 +107,12 @@ export const copy = {
     backShelf: "[Esc] về tủ sách",
     quantity: "Số lượng",
     remove: "Bỏ khỏi giỏ",
+    /** Taking one copy out (the 3D pile's "−1"). */
+    takeOne: "Bớt một cuốn",
+    /** A whole book, all its copies, out of the cart: asked first ("{n}" copies of "{title}"). */
+    removeAllAsk: "Bỏ cả {n} cuốn “{title}” khỏi giỏ hàng?",
+    removeAllYes: "Bỏ cả {n} cuốn",
+    removeAllNo: "Giữ lại",
     subtotal: "Tạm tính",
     shipTo: "Giao đến",
     shipping: {
@@ -117,6 +131,10 @@ export const copy = {
     preorder: "Đặt trước",
   },
   catalog: {
+    /** Browse by shelf (the list at the end of the section, and at the end of each shelf's page). */
+    shelves: "Tủ sách San Hô",
+    allShelves: "Xem cả rạn",
+    enterShelf: "Vào tủ sách",
     label: "Tìm sách theo thể loại",
     title: "Tìm sách:",
     intro: "Tìm theo tên sách (tiếng Việt hay tên tiếng Anh), tác giả hay dịch giả, lọc theo thể loại, tình trạng và giá: tủ sách phía trên chỉ còn những cuốn phù hợp, theo thứ tự bạn chọn.",
@@ -149,6 +167,8 @@ export const copy = {
   lookInside: "Đọc thử",
   details: "Chi tiết",
   close: "Đóng",
+  /** "[Esc] về Tủ sách Giới": back to the shelves' page a book or the cart was opened from. */
+  backTo: "[Esc] về",
   theme: {
     morning: "Sáng",
     color: "Màu sách",
@@ -169,6 +189,24 @@ export const copy = {
     readMore: "Đọc tiếp",
     category: "Chuyên mục",
     published: "Ngày đăng",
+    /** To the blog's own page (/diem-sach). */
+    all: "Xem tất cả bài",
+  },
+  /** Điểm sách (/diem-sach): the blog's page, and each post's. */
+  blog: {
+    posts: "bài",
+    all: "Tất cả",
+    kinds: { review: "Điểm sách", event: "Sự kiện", release: "Sách mới", promotion: "Ưu đãi", news: "Tin tức" },
+    filter: "Lọc theo chuyên mục",
+    minutes: "phút đọc",
+    back: "Điểm sách",
+    source: "Bài gốc trên sanhobooks.com",
+    books: "Sách trong bài",
+    newer: "Bài mới hơn",
+    older: "Bài cũ hơn",
+    shelves: "Tủ sách",
+    description:
+      "Điểm sách, review và tin tức của San Hô Books: những câu chuyện, tác giả và ý tưởng phía sau các cuốn sách — văn chương, phi hư cấu, sách tranh và sách song ngữ cho thiếu nhi.",
   },
   footer: {
     /** The name, defined: the footer opens on it, set like a dictionary entry. */

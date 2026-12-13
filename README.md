@@ -71,6 +71,160 @@ reads as a dive down that reef, and it ends on the endpaper.
   - `app/favicon.ico` (16, 32 and 48 px) and `app/apple-icon.png` (180 px) are rendered from it.
   - The 3D shadows are the deep sea's near-black, which is darker than every theme's page.
 
+## Shelves (Tủ sách)
+
+San Hô's main shelves each have a page. Each shelf is a creature of the reef, chosen for what it says about the
+books. The reef itself is at `/tu-sach`: the coral ringed by the six creatures, then every shelf, its creature and
+name (linking to its page) over its books on a 3D shelf. Wherever a creature stands for its shelf as a link (the
+ring, each shelf's heading, and the rest of the reef below), pointing at it (or focusing it) draws it again, stroke
+by stroke in its own order, a little quicker than the first time (MotifMark's `redrawOnHover`).
+
+| Page | Creature | Why that creature | What the page shows |
+| --- | --- | --- | --- |
+| `/tu-sach/gioi`, Tủ sách Giới (on gender) | Cá ngựa, seahorse | The male seahorse carries the young, so the sea doesn't keep "a man's job" and "a woman's job" apart. | Two seahorses facing each other on violet. Below, the three colours of the women's suffrage movement in Britain (violet, white, green, chosen in 1908), which the page wears. |
+| `/tu-sach/van-hoc`, Văn học (fiction) | Ngọc trai, pearl | A pearl starts from a grain that hurts the oyster and grows layer on layer, as a good story does. | The pearl in its shell over a slowly turning nacre sheen. |
+| `/tu-sach/phi-hu-cau`, Phi hư cấu (non-fiction) | Ốc anh vũ, nautilus | The nautilus grows by building a larger chamber and moving into it, as understanding does. | A cut nautilus on graph paper, labelled like a textbook plate: the chamber it lives in, a septum, the siphuncle, the first chamber. The book cards are chambers, numbered from the newest down. |
+| `/tu-sach/thieu-nhi`, Thiếu nhi (picture books) | Sao biển, starfish | The one star a child can sit down and look at closely, in a tide pool. It also grows back a lost arm. | A tide pool of five starfish. The cards give each book's page count. |
+| `/tu-sach/song-ngu`, Song ngữ (bilingual) | Đôi cá, two fish | Two fish swim nose to tail, neither leading, like two languages on one page. | The page split in two, Vietnamese above or left and English below or right, with the fish circling across the seam. The "why" is in both languages. |
+| `/tu-sach/bach-khoa`, Bách khoa (encyclopedias for children) | Bạch tuộc, octopus | About two-thirds of an octopus's neurons are in its arms: eight curious heads at once. | The octopus with a topic at the end of each arm, linked to that book. The eighth arm is left for "the next question". On phones, the topics are a list below it. |
+
+Each page then gives the creature's meaning (its words inking in as it is read, as the footer's manifesto does),
+the shelf's books on a 3D shelf with the home page's search, filters and sorting, and the rest of the reef. Each
+shelf has its own colours in all three themes (`[data-shelf="…"]` in `app/globals.css`).
+
+**The rest of the reef** (`components/shelves/ReefRow.tsx`) ends each shelf's page ("Các tủ sách khác của rạn")
+and the home page's "Tìm sách" ("Tủ sách San Hô"). It is set like a book's edition rows: a row per shelf between
+dotted rules, with its creature, its count, its name in the display serif and its line. The creatures grow in one
+after another as the list comes into view. Pointing at (or focusing) a row washes it in its creature's colour from
+the left, turns the creature and draws it again, steps the name in and types "Vào tủ sách" in (12 steps over
+700 ms; only on screens wide enough to give it a column). With reduced motion the wash fades in, nothing moves and
+"Vào tủ sách" is always shown. In Màu sách the home page wears a book's colours, which the creatures' own can
+vanish into, so there they are drawn in the page's ink with a quarter of their colour (at least 3:1 on any book's
+page).
+
+**Which books are on a shelf** (`lib/sanho/shelves.ts`):
+
+- **Category shelves.** Five shelves are the store's categories. A book is on the shelf whose `tag` is its
+  category, the same tag as the home page's "Thể loại" filter.
+- **Giới** is hand-picked across categories, in `GIOI_PICKS` (product ids, in the order shown). Its books stay
+  on their category's shelf too. There, their cards carry a small seahorse ("Cũng trong Tủ sách Giới").
+- **One creature per book.** `Book.shelf` (from `shelfOf`) is Giới for a picked book, else its category's
+  shelf. A book on no shelf wears San Hô's coral. Today that is one book, the coming-soon "Công xưởng xanh của
+  Apolline".
+
+**Editing:**
+
+- **Add or remove a Giới book:** edit `GIOI_PICKS`. The id is the number in the product's sanhobooks.com admin.
+- **The pages' words** are in `lib/sanho/shelfPages.ts`: the "why", the meaning, the search descriptions, Giới's
+  colours, the nautilus plate's labels and the octopus's topic for each book id. The first seven Bách khoa books
+  get an arm each, labelled with their topic, or their title if they have none.
+- **A new shelf:**
+  - add its slug to `SHELF_SLUGS` and its entry to `SHELVES`;
+  - add its copy to `SHELF_PAGES`;
+  - add a creature to `lib/motifs.ts` if it needs a new one;
+  - add its art to `components/shelves/ShelfArt.tsx`;
+  - add its colours under `[data-shelf="…"]`.
+
+**Outside the shelf pages, a book wears its shelf's creature:**
+
+- **Home page.**
+  - The reef behind the 3D shelf is the creature of the book in front. It crossfades as you move along the
+    shelf, and shows the coral for a book on no shelf.
+  - The tour ("Sách mới & nổi bật") is a section per shelf. Each section's book is that shelf's highlight, and
+    its artwork names the shelf at the top right, linked to the shelf. The nav says whose section it is
+    ("[ SÁCH MỚI & NỔI BẬT · TỦ SÁCH GIỚI ]"; on the narrowest phones, the shelf's name alone).
+  - Under "Tìm sách", "Tủ sách San Hô" lists the six shelves, a row each with its creature, count and line (see
+    "The rest of the reef" above).
+  - The nav links to the reef ("[ TỦ SÁCH ]"), and the footer lists every shelf.
+- **Book pages.**
+  - Under the author, a chip with the creature links to the book's shelf, or to the reef for a book on none.
+  - A book without artwork shows its creature faintly on its plain panel.
+  - In the colophon, the creature runs off a corner, as the coral runs off the endpaper. It is bottom right, or
+    out of the way of the book's photos when it has them.
+
+**The creatures** are drawn in `lib/motifs.ts` as strokes in the coral mark's unit square. They grow and sway as
+the coral does (`components/marks/MotifMark.tsx`). Their numbers are rounded to 4 decimal places, because sine
+and cosine can differ in the last digit between the server and the browser, which would break hydration.
+
+**The 3D shelves** (`components/bookshelf/`):
+
+- `BookShelf` is the home page's shelf for any list of books: the title strip, the row of spines with the chosen
+  book cover-out (drag, scroll sideways, ←/→, Home/End; Enter opens it), the pills on its cover ("+ Xem chi tiết
+  +", "+ Mở sách +"), the creature's reef behind it and the bottom bar ("[+]" into the cart, the price, "Đọc thử
+  [+]", "Chi tiết [+]"). On the reef page each shelf gets a shorter one.
+- Its scene is made as the shelf comes near the screen and let go once it is far, so a page of six keeps three or
+  four. Each scene draws on a canvas of its own, made with it and dropped with it and its GPU context.
+- Without WebGL (or JavaScript) the books are a grid of cards instead (`components/shelves/ShelfBooks.tsx`).
+- `ShelfFilters` is "Tìm sách"'s form (search, category, availability, price, sorting), on the home page and the
+  shelf pages alike. `ShelfBrowser` puts a `BookShelf` and the form together and keeps the filters in the page's
+  URL, with the home page's parameters (`/tu-sach/van-hoc?tinh-trang=con-hang`). For another list of books (an
+  author's, a series), give `ShelfBrowser` those books.
+- A page sends the browser only what the shelf needs of each book (`lib/sanho/shelfBook.ts`).
+- A category shelf shows its books newest first, Giới in the order of its picks.
+
+**A book opened from a shelf's page** (`lib/shelfScope.ts`, `lib/returnTo.ts`, `lib/bookCarry.ts`):
+
+- It opens as it does from the home page's shelf: the rest of the row sinks away, the artwork opens out of a
+  horizontal slit and the book flies from its seat onto it. Each page draws with a scene of its own, and a View
+  Transition only takes pictures of HTML, so the shelf's scene hands the book over: where it stands on the screen,
+  and pictures of the shelf with it and without it. The book's page holds the first picture up where the shelf was
+  until its own scene has the book's cover (4 s at most). Then the book flies from there while the second picture
+  sinks. This happens only when the book stands cover-out on the screen and motion is welcome. Opened to read, in
+  a new tab, or after more than 5 s, the page opens as it does from a link.
+- The book's page is brand new, unlike the home page's (whose scene and pages are long made and already in the
+  book's colours), so it does its setting up before the book flies or after it lands. Until it lands, its scene
+  loads only that book's textures (`BookScene.hush`) and the stream holds just its page. The page takes the
+  book's colours, which the shelf hands over too, as soon as the shelf is held up, in 0.35 s instead of 0.9 s.
+  Easing them restyles the whole page every frame.
+- Its URL says so: `/book/<slug>?tu-sach=gioi`, with the shelf's filters if any. Reading on goes through that
+  shelf's books only, in its order and as filtered: the artwork's caption counts them (`[ 7/9 · … ]`), the URL keeps
+  the shelf as it changes, and the nav reads "← [Esc] về Tủ sách Giới". Without the parameter, a book's page
+  streams every book as before.
+- Esc (or the back link) goes back to the shelf's page: the browser's Back when that page is the one before, else
+  a link to it. There, the last book read is in front on the shelf and the page is scrolled as it was left.
+- The cart opened from a shelf's page comes back to it the same way. The cart is kept in the browser
+  (`lib/cartStorage.ts`), and the shelf pages' header counts it ("[ GIỎ HÀNG 2 ]").
+
+**Rendering.**
+
+- The shelf pages are prerendered (`generateStaticParams`).
+- The page reads its `params` inside `<Suspense>`. With `partialPrefetching` on, reading the URL at the page's top
+  level fails Next's instant-navigation check, even for prerendered params. The fallback is the shelf header, so
+  a navigation shows it at once.
+- They share the home page's smooth scroll, scrollbar and cursor (`components/shelves/ShelfScroll.tsx`).
+- With Cache Components on, Next keeps a page that was left in the document, hidden (React's `<Activity>`), and
+  shows it again on return. The shelf pages are kept as they were (filters, the chosen book, the scroll); their
+  3D shelves make a new scene when shown again. The shop (`app/(store)`) is built to start from its URL, so it
+  starts afresh instead (`components/home/FreshOnReturn.tsx`).
+
+## Điểm sách (the blog)
+
+San Hô's writing about its books (reviews, events, new releases, news: the sanhobooks.com posts) lives in the
+deep sea, the reviews' night colours.
+
+- **`/diem-sach`** is a contact sheet of frames, newest first: each frame shows the post's picture, its number on
+  the sheet, what kind of post it is and when, its title and its opening. The sheet filters by kind. It is linked
+  from the nav, the footer and the home page's reel ("Xem tất cả bài").
+- **`/diem-sach/<slug>`** is one post: the headline and picture, the body set for reading (each block develops in,
+  soft to sharp), the books it names (linked to their pages), and a reel to the newer and older posts. The home
+  page's reel opens these too.
+- **The body** (`lib/sanho/postBody.ts`) is WordPress's HTML turned into data, rendered as React elements and never
+  as HTML. It keeps paragraphs, headings, lists, quotes, pictures with their captions, and a recording. Anything
+  else is dropped:
+  - scripts, frames, styles and classes;
+  - pictures from anywhere but sanhobooks.com's uploads;
+  - links other than http(s) and mailto.
+
+  Posts pasted in from Facebook or the press (with wrappers, emoji as pictures and ad beacons) come out as their
+  text.
+- **Links in a post** (`lib/sanho/postLinks.ts`) to San Hô pages that also exist here (a book, a shelf, another post,
+  a policy, the home page) open here. Other links open in a new tab.
+- **Pictures.** WordPress gives some uploads with Vietnamese file names in decomposed Unicode (NFD), and those
+  addresses 404. The composed form (NFC) loads, so every upload address is composed first (`composedUpload` in
+  `lib/sanho/normalize.ts`).
+- **Rendering.** Every post is prerendered and refreshed with the blog. Any other slug is a 404. The sitemap lists
+  the blog and its posts, and the structured data makes them a Blog of BlogPostings, each with a breadcrumb.
+
 ## Performance
 
 The page has to run smoothly on a strong laptop and on a weak, slow phone. What it costs, and what adapts:
@@ -112,13 +266,14 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 
 | Path | What |
 | --- | --- |
-| `app/(store)/layout.tsx` | The persistent shop experience (3D scene, tour, shelf, book pages). It stays mounted while the URL moves between `/` and `/book/[slug]`, so page changes animate instead of reloading. |
+| `app/(store)/layout.tsx` | The persistent shop experience (3D scene, tour, shelf, book pages). It stays mounted while the URL moves between `/` and `/book/[slug]`, so page changes animate instead of reloading. Come back to from the shelf pages, it starts afresh (`components/home/FreshOnReturn.tsx`). |
 | `app/(store)/book/[slug]/page.tsx` | Book URLs: prerendered for every book (`generateStaticParams`), title/description/cover metadata, old store slugs redirected, 404 for unknown slugs. |
-| `components/home/Catalog.tsx`, `lib/catalogFilter.ts` | "Tìm sách": the shelf's search, filters and sorting, kept in the URL (see "Tìm sách" below). |
+| `components/home/Catalog.tsx`, `lib/catalogFilter.ts` | "Tìm sách": the shelf's search, filters and sorting, kept in the URL (see "Tìm sách" below). The form is `components/bookshelf/ShelfFilters.tsx`, shared with the shelf pages. |
 | `app/(legal)/*`, `lib/legal.ts` | The policy pages (`/dieu-khoan`, `/bao-mat`, `/doi-tra`, `/van-chuyen`), see "Policies" below. |
 | `components/three/pageReader.ts`, `readerPages.ts`, `lib/bookSound.ts`, `lib/paperSound.ts`, `lib/readingProgress.ts`, `components/home/ReaderBar.tsx` | Đọc thử: the 3D reader (pages, turning leaf), the pages (scans or typeset), the sounds (the paper's made sample by sample), where each book was left, the bar (see "Đọc thử" below). |
 | `components/three/quality.ts`, `app/fonts/` | Performance: the device's quality tier for the 3D scene; the self-hosted, subsetted display font (see "Performance" above). |
-| `components/home/CartView.tsx` | The cart page's column and card (`/cart`); the 3D pile is drawn by `BookScene` (see "Cart" below). `lib/cart.ts` turns the cart (one id per copy) into lines. |
+| `components/home/CartView.tsx` | The cart page's column and card (`/cart`) and the "−1 / × Bỏ khỏi giỏ" control beside a book in the pile; the 3D pile is drawn by `BookScene` (see "Cart" below). `lib/cart.ts` turns the cart (one id per copy) into lines. |
+| `components/home/ConfirmRemove.tsx`, `lib/cartFlight.ts`, `components/home/BuyControl.tsx` | The question before a book's copies all go out of the cart; the covers flying into the cart's button (and the count waiting for them); the bars' "[+]" with its quantity. |
 | `components/home/DetailStream.tsx` | Every book's detail page, one after another in shelf order (see "Book pages" below). |
 | `lib/sanho/catalog.ts` | Cached fetches from the Store API (`/wp-json/wc/store/v1/products`) and WP posts; picks featured books. |
 | `lib/sanho/links.ts` | Podcasts, recordings and events about a book that the site's posts don't cover, keyed by product id. See "Book links" below. |
@@ -128,23 +283,31 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 | `components/home/TitleMarquee.tsx` | The title strip. Snaps to the active book and glides there; the active title crossfades from italic to upright. |
 | `components/three/BookScene.ts` | The WebGL scene: the featured tour, the hand-off and the shelf row (see Motion below). |
 | `lib/shelf.ts` | Left-to-right order of the shelf, arranged so the tour's last book starts in the middle. |
-| `components/three/imageTools.ts` | Loads covers (sanhobooks.com sends `Access-Control-Allow-Origin: *`), trims mockup/letterbox borders, samples spine colours. |
+| `components/three/imageTools.ts` | Loads covers (sanhobooks.com sends `Access-Control-Allow-Origin: *`), trims mockup/letterbox borders and the white round a picture book's wide cover on the store's tall canvas (so the 3D book takes the cover's shape), samples spine colours. |
 | `components/three/canvasTextures.ts` | Generated spines (author, title, coral mark), page edges, endpapers (the San Hô mark), and typeset back covers (blurb, publisher, price, EAN-13 barcode from the ISBN). |
 | `components/home/*` | Nav (section label, cart, Sáng / Màu sách / Tối themes), custom cursor and scrollbar, marquee, bottom bar, "Đọc thử" sample-pages sheet, "Điểm sách" reviews carousel, footer. |
 | `lib/copy.ts` | All UI copy (Vietnamese) and footer links. |
 | `lib/palette.ts` | Page colours for the "Màu sách" theme, derived from a book's colour (and its endpaper, for the footer). |
 | `lib/coralMark.ts`, `components/home/CoralMark.tsx`, `components/home/StageCoral.tsx` | The San Hô coral mark: its geometry (shared with the 3D endpapers), the SVG that grows and sways, the shelf's reef and the loading mark (see "Design concept" above). |
+| `app/(shelves)/tu-sach/page.tsx`, `app/(shelves)/tu-sach/[slug]/page.tsx` | The reef (`/tu-sach`) and each shelf's page (see "Shelves" above). |
+| `lib/sanho/shelves.ts`, `lib/sanho/shelfPages.ts` | The shelves (creature, tagline, category or hand-picked books) and their pages' copy. |
+| `components/shelves/*` | The shelf pages' header (with the cart), art (one per creature), book grid (without WebGL), the rest of the reef (also on the home page), the meaning's ink-in, and their scroll, scrollbar and cursor. |
+| `components/bookshelf/*`, `lib/sanho/shelfBook.ts` | The home page's 3D shelf, title strip and "Tìm sách" form for any list of books, as the shelf pages use them (see "Shelves" above). |
+| `lib/shelfScope.ts`, `lib/returnTo.ts`, `lib/bookCarry.ts`, `lib/cartStorage.ts` | A book opened from a shelf's page (its stream, the way back, its flight there) and the cart kept in the browser. |
+| `lib/motifs.ts`, `components/marks/MotifMark.tsx` | The reef's creatures (the coral among them) and the SVG that draws any of them. |
+| `app/(deep)/diem-sach/*`, `components/deep/*`, `lib/sanho/postBody.ts`, `lib/sanho/postLinks.ts` | Điểm sách: the blog's contact sheet and each post's page, a post's body as data, and its links to San Hô's pages here (see "Điểm sách" above). |
+| `lib/pageTransition.ts`, `components/transitions/*` | Page transitions: planning and running each crossing. `PageLink` hands a link's navigation to it. `TransitionDriver`, in the root layout, reports arrivals and prepares the coral's masks. See "Page transitions" below. |
 
 ## Motion
 
-- **Featured tour.** The three highlighted books (a work of fiction, of non-fiction and a children's book; see
-  "Curation" below). Each book travels with its artwork panel. All books share one resting pose; on the way in a
+- **Featured tour.** Six sections, one per shelf in the reef's order, each with that shelf's highlighted book (see
+  "Curation" below); the title strip tags each with its section's shelf. Each book travels with its artwork panel. All books share one resting pose; on the way in a
   book lies on its side with the spine up, on the way out it tips over the other way. The turn follows the
   scroll (10%→80% of a section coming in, to 120% going out) with a short lag that fast scrolling shortens.
   When scrolling stops between two books, the page glides to the nearer one (biased towards the scroll direction).
 - **Title strip.** Not scrubbed: it switches to the active title and glides there (0.5 s, ease-in-out) while the
   title swaps its italic for the upright cut with a skewed crossfade and its neighbours shift to make room.
-- **Hand-off.** The last featured book (the seed: the children's book as shipped) carries the tour into the shelf.
+- **Hand-off.** The last featured book (the seed: Bách khoa's as shipped) carries the tour into the shelf.
   The animation plays on its own clock, about 1.7 s in and 1.4 s out, however fast the page is scrolled. It
   starts as soon as the page is heading that way: down past the point where the scroll would glide on to the
   shelf, or back up past the point where it would glide back. If the scroll turns round mid-way, so does the
@@ -204,7 +367,8 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   takes the colours of the book it is about: a pale tint with dark ink for light covers, a deep shade with
   light ink for dark ones, easing over 0.9 s as the tour or the shelf moves to another book. The choice is
   saved and applied before first paint.
-- **Book pages (Stripe Press's book page).** `/book/<slug>` is a stream of every book's page in shelf order.
+- **Book pages (Stripe Press's book page).** `/book/<slug>` is a stream of every book's page in shelf order
+  (opened from a shelf's page, of that shelf's books: see "Shelves" above).
   The slug is the title alone (`/book/thu-quan-anh-trang`); of two books with one title, the newer adds the
   note in its product name (`thi-lo-chinh-danh-bia-deo`). The store's own product slugs redirect (308) to it.
   Each reads as a sticky artwork panel on the left (the 3D book stands on it) beside the copy on the right:
@@ -230,6 +394,7 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
     `cubic-bezier(0.16, 1, 0.3, 1)`) and its parts fade in one by one (220 ms each, 45 ms apart).
   - *Opening from the shelf* (click the cover-out book, its "Chi tiết" pill, or Enter): the rest of the row
     sinks away, the artwork opens out of a horizontal slit and the book flies from its seat onto it (0.95 s).
+    A book opened from a shelf's page opens the same way, from its seat there (see "Shelves" above).
   - *Opening from a link or a typed URL*: the page is already there and the book rises onto its panel.
   - *Reading*: as the copy beside it is read, the book turns from its resting pose to face the reader; when
     its panel scrolls away it tips over and leaves upwards. The next book's page slides up as a new sheet in
@@ -346,8 +511,9 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
     `/?doc-thu=<slug>&trang=3`; loading one opens the book there. Without WebGL the store's photos open in a
     sheet instead.
 - **Cart (Stripe Press's cart page).** `/cart` opens over whichever page it came from (the nav's
-  "[ GIỎ HÀNG n ]", inverted once something is in it). On the left, a card with an illustration where the 3D
-  scene piles up the chosen books; on the right, the summary: each book with its price, quantity menu and ×,
+  "[ GIỎ HÀNG n ]", inverted once something is in it). On the left, a card where the 3D scene piles up the
+  chosen books: San Hô's endpaper (coral, deep teal at night) with its coral mark running off the bottom right
+  corner, drawn anew each time the cart opens. On the right, the summary: each book with its price, quantity menu and ×,
   the subtotal, delivery (San Hô's flat rates: 20.000đ inside Hà Nội, 2–3 days; 40.000đ elsewhere, 2–5 days),
   payment (bank transfer or cash on delivery) and the total. Checkout isn't built yet (the button says so).
   The title stays at the top of the column and the totals and checkout at the bottom; the lines scroll between.
@@ -357,16 +523,32 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
     three quarters of the card; a tall pile shrinks a little, then pans (to the line pointed at, else with the
     mouse's height over the card). The canvas is cut to the card while the pile is up.
   - *Opening.* The page turns (the cart fades in over 0.42 s) as the books on screen slide away to the left,
-    gathering speed. Then, one after another (0.15 s apart, each once its spine has loaded), the books rise in
-    from behind the card's bottom edge under the ones already there, tipped up with the underside to the
-    reader and levelling out as they settle; the pile lifts to take each one.
+    gathering speed. Then one copy after another drops in from above the card, the bottom of the pile first
+    (each once its spine has loaded, or after 2.5 s): it falls as under gravity, tipped a little and levelling
+    out, and lands with a small bounce. The pile keeps room for every copy from the start, so it doesn't move
+    as it fills. The light throws each book's shadow down and to the right, so a book starts high enough
+    that its shadow comes in over the card's top edge ahead of it, instead of appearing from nowhere.
+  - *Adding and taking out.* A copy added drops onto its book's other copies. If other books lie above them,
+    it comes down in front of the pile and slides back into a gap that opens for it. A copy taken out
+    rises up and out of the card (top copy first), sliding out in front of the pile first if books lie on it;
+    the books above drop into its place. Its shadow leaves with it.
   - *In the cart.* Pointing at a line (or a book in the pile) slides that book a little out of the pile;
-    clicking a book or a title opens its page. Taken out, a book shrinks away and the pile closes up; a copy
-    added grows into its place.
+    clicking a book or a title opens its page. Pointing at a book in the pile also shows "−1" (with more than
+    one copy) and "× Bỏ khỏi giỏ" beside it.
+  - *Taking a whole book out.* With more than one copy in the cart, its × (in the summary, in the pile or on
+    the book's page) asks first, beside the × pressed: "Bỏ cả 3 cuốn “…” khỏi giỏ hàng?", with "Bỏ cả 3 cuốn"
+    and "Giữ lại". "Giữ lại" has the focus, so Enter keeps the books. Esc or a click elsewhere closes the
+    question and nothing else, and the focus goes back to the × (or, once the book is gone, to the heading or
+    the book's row). A single copy goes out straight away (`components/home/ConfirmRemove.tsx`).
   - *Leaving* (Esc, the back link, browser back): the pile slides away to the left behind the card's edge,
     the page turns back and its own books slide back in, slowing to a stop.
-  - *Putting a book in the cart* (on its page or from the bottom bar) turns it once round on the spot, the
-    covers swinging out with the turn (0.9 s); taking one out turns it once back, quicker (0.45 s).
+  - *Putting a book in the cart* (on its page, from the bottom bar or on a shelf's page) turns it once round on
+    the spot, the covers swinging out with the turn (0.9 s); taking one out turns it once back, quicker
+    (0.45 s). As it turns, copies of its cover fly off it in an arc into "[ GIỎ HÀNG n ]", shrinking as they go
+    (0.78 s, 0.11 s apart; three at most, the last standing for the rest). The count goes up as each one
+    lands and the button bumps (`lib/cartFlight.ts`). The bottom bar's "[+]" has a quantity menu after it for
+    more than one copy, and "✓ Đã thêm" shows in the price pill's own place, so the bar keeps its size
+    (`components/home/BuyControl.tsx`). With reduced motion nothing flies and the pile simply appears.
 - **Tìm sách (search and filters for the shelf).** Below the shelf: search by the Vietnamese title or the
   English one (`lib/sanho/englishTitles.ts`: the original, or the English edition's), subtitle, author or
   translator, or the kind of book in either language ("thiếu nhi" or "children", "fiction", "non-fiction").
@@ -380,7 +562,8 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   results: the row sinks out of sight, the shelf says "Không có kết quả" with a hint and "Bỏ lọc" to bring
   every book back, the nav and the search count read 0, and the title strip and bottom bar step aside. Everything is in the home page's URL (`/?q=cao&the-loai=thieu-nhi&tinh-trang=con-hang&gia=duoi-150k&sap-xep=gia-tang`),
   so a filtered shelf can be linked to and Back/Forward step through earlier filters (typing replaces the
-  history entry instead of adding one per letter); coming back from a book page keeps the filters.
+  history entry instead of adding one per letter); coming back from a book page keeps the filters. The shelf
+  pages use the same form and parameters (`components/bookshelf/ShelfFilters.tsx`).
 - **Cursor.** With a mouse, a dot sits on the pointer and a ring trails it, stretching along fast moves. Over
   links and buttons the ring swells into a soft disc; over anything draggable (shelf, featured book, reviews
   reel) it becomes a solid disc labelled "Kéo" / "Xoay" that shrinks while dragging. It squeezes on press,
@@ -394,7 +577,62 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 - **Điểm sách (reviews).** A reel like Stripe Press's Multimedia section: the active card centred (first and
   last flush to the edges), neighbours peeking in at 55% until hovered, a 560 ms glide; cards wipe in from the
   left on first sight and the details slide across when the card changes. Drag, click a neighbour, or use the
-  arrow keys.
+  arrow keys. A card opens its post's page (see "Page transitions" below).
+
+## Page transitions
+
+Each part of the site has its own way in (`lib/pageTransition.ts`, plus the CSS under "Page transitions" in
+`app/globals.css`). Book pages and the cart already have their own transitions, so these leave them alone.
+
+| Going | What happens | Length |
+| --- | --- | --- |
+| To the reef (`/tu-sach`) | The coral grows over the page from the click. The reef shows through its branches, which thicken and close, and the coral lands as the ring's centre coral. | 0.95 s |
+| From the reef, by the site's links | The reverse: the coral draws back into the ring. | 0.75 s |
+| To a shelf | The shelf's colour floods out from the click, then opens in its creature's way. The creature you clicked lifts and grows into the shelf's opening art. | 1.05 s |
+| From shelf to shelf, by the tabs | The pages drift sideways in tab order. | 0.62 s |
+| From a shelf back to the reef | The page closes into its creature. The creature takes on its colour in the ring, then flies back to its place there. | 0.9 s |
+| From a shelf to anywhere else | The page closes into its art. | 0.72 s |
+| To Điểm sách / back to a sand page | Diving: water with a wave edge and bubbles passes up the screen, and the deep page settles from below. Surfacing is the reverse. | 1.05 / 0.95 s |
+| From the list to a review / back | The frame becomes the page: the picture grows into the hero, the title into the headline, and the rest slides off like film. Going back, the picture shrinks into its frame. | 0.68 / 0.62 s |
+| From one review to the next | The reel advances. | 0.7 s |
+| Anywhere else | A quiet fade: the page fades out, then the next fades in with a small rise, so their text never overlaps. | 0.4 s |
+
+How each shelf opens:
+
+- **Giới:** its stripes part like a banner.
+- **Văn học:** a circle opens with a nacre sheen.
+- **Phi hư cấu:** a spiral opens chamber by chamber.
+- **Thiếu nhi:** a five-armed star grows.
+- **Song ngữ:** the colour splits along the seam and the halves slide past each other.
+- **Bách khoa:** ink billows, then clears.
+
+**How it works:**
+
+- **Starting.** A link that crosses this way is a `PageLink` (`components/transitions/PageLink.tsx`). It hands its
+  navigation, the click's point and the link itself (its creature, picture and title) to `planTransition` and
+  `runTransition`. Those start a view transition whose update is the router's push.
+- **Waiting for the page.** `TransitionDriver` sits in the root layout and reports when the address has changed.
+  The transition then also waits for the new page's own content when it streams in, for 2.4 s at most.
+- **Running.** The new page is then given its shared names (the review's picture and title) and the overlay of
+  water or flood, and the crossing plays. The page animations are in CSS, keyed on `html[data-vt]`. The overlays
+  are played from the script.
+- **Rules.**
+  - Between pages with the sticky bar (the reef, the shelves, Điểm sách, the policies), the bar stays put and its
+    contents crossfade.
+  - Clicks go through to the page that is coming.
+  - With reduced motion every crossing is a plain 0.22 s crossfade.
+  - Browsers without view transitions just change page.
+- **Handing off the creature.** The page's own creature stays hidden while the travelling one flies to it. It is
+  then shown fully drawn in the same place, size, colour, turn and line, so the hand-off doesn't show.
+- **Speed.**
+  - The 3D shelves (the home page's, the reef's and the shelf pages') make their scenes only after the crossing
+    ends (`afterTransition()`), because a scene's first frames would stall it.
+  - So do the title strips of shelves below the fold: measuring every title lays the page out again.
+  - The bar's height (`--shelf-head-h`, `components/shelves/HeadHeight.tsx`) sits on `<html>`, where each change
+    restyles the whole document. It is written only when it changes, and kept from one page's bar to the next
+    instead of being cleared and set again mid-crossing.
+  - The coral's growth masks are drawn once as 1024 px bitmaps while the browser is idle (`prepareTransitions`).
+    As SVG masks, the browser re-rasterised them at every size, every frame.
 
 ## Book designs
 
@@ -448,37 +686,48 @@ replaced with the print spec.
   description, a canonical URL (`/?q=…` filters point back to `/`), and Open Graph and Twitter cards (the book's
   cover; on the home page, the first highlighted book's). The cart is `noindex`.
 - **`/sitemap.xml` and `/robots.txt`** (`app/sitemap.ts`, `app/robots.ts`). The sitemap lists the home page,
-  every book with its cover (an image sitemap) and the policy pages, rebuilt with the catalogue. Robots allows
+  the reef and each shelf (with four covers), every book with its cover (an image sitemap), the policy pages, and
+  Điểm sách with each post, rebuilt with the catalogue. Robots allows
   everything but the cart, including scripts, styles and images, so crawlers can render the pages.
 - **Structured data** (`lib/structuredData.ts`, JSON-LD).
   - *Home page:* the shop (a BookStore), the site with its search (`/?q=`, so a search box can show in
     results), and the shelf's books in order.
   - *Each book:* a Book that is also a Product on sale. It carries its English and alternate titles, author,
     translator, ISBN (as `gtin13` when it has 13 digits), pages, format, publisher and year, and an Offer with
-    the price in VND and whether it's in stock, coming soon or sold out. A breadcrumb back to the home page goes
-    with it.
+    the price in VND and whether it's in stock, coming soon or sold out. A breadcrumb goes with it: home, then the
+    book's shelf, then the book.
+  - *Shelves:* each shelf is a CollectionPage with its books as an ItemList and a breadcrumb (home, the reef, the
+    shelf). The reef lists the six shelves.
+  - *Điểm sách:* the blog is a Blog listing its posts. Each post is a BlogPosting: headline, description, dates,
+    picture, section, reading time, San Hô as author, and the original on sanhobooks.com as `sameAs`. It has a
+    breadcrumb (home, Điểm sách, the post).
 - **Rendering.** The pages are prerendered, and their HTML holds the content, not an empty shell. The home page
   has an `h1`, and a book page's title is its `h1`. The book's artwork, the largest picture, is fetched first;
   other books' artwork loads as it comes near.
 
 ## Curation
 
-- **Highlighted books** (the tour at the top of the home page, "Sách mới & nổi bật"): three, one of each kind,
-  chosen in `lib/sanho/highlights.ts` by their book page's address (`/book/<slug>`). They appear in the order
-  listed, and the last one carries the tour on to the shelf.
+- **Highlighted books** (the tour at the top of the home page, "Sách mới & nổi bật"): one for each shelf, each
+  its shelf's section of the tour, chosen in `lib/sanho/highlights.ts` by their book page's address
+  (`/book/<slug>`). They appear in the order listed (the reef's), and the last one carries the tour on to the
+  shelf.
 
   ```ts
   export const HIGHLIGHTS = [
-    { kind: "fiction", book: "thu-quan-anh-trang" },             // Văn học
-    { kind: "nonfiction", book: "khi-co-the-noi-khong" },        // Phi hư cấu
-    { kind: "children", book: "nay-loai-nguoi-mat-sap-mau-roi-nhe" }, // Thiếu nhi
+    { shelf: "gioi", book: "bay-nguoi-chong-cua-evelyn-hugo" },
+    { shelf: "van-hoc", book: "thu-quan-anh-trang" },
+    { shelf: "phi-hu-cau", book: "khi-co-the-noi-khong" },
+    { shelf: "thieu-nhi", book: "nay-loai-nguoi-mat-sap-mau-roi-nhe" },
+    { shelf: "song-ngu", book: "monet-s-cat" },
+    { shelf: "bach-khoa", book: "lich-su-am-nhac-cho-tre-em" },
   ];
   ```
 
-  - **Empty or unusable choices.** A choice left `null` is filled by the newest book of that kind in stock. So
-    is one that can't be highlighted: not in the store, sold out, or not out yet. The server log says when.
-  - **What counts as each kind.** A book's kind is its category on sanhobooks.com, else the genre in its copy.
-  - **A choice of another kind** is still shown, with a note in the log.
+  - **Empty or unusable choices.** A choice left `null` is filled by the newest book in stock that wears the
+    shelf's creature. So is one that can't be highlighted: not in the store, sold out, not out yet, or not on
+    that shelf. The server log says when. A shelf with nothing in stock has no section.
+  - **What counts as on a shelf.** The same as the shelf's page: its category on sanhobooks.com, or for Giới
+    its hand-picked list. A Giới book is on its category's shelf too, so it can be chosen there.
   - **When changes appear.** The choice is part of the build: change the file and deploy. The store's data is
     cached for an hour, so a book that has just sold out is replaced within the hour.
 - `backdrop` in a book's entry in `lib/sanho/designs.ts` — which gallery image (matched by URL fragment) is

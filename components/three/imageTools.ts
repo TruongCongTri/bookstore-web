@@ -66,9 +66,10 @@ export function fitImage(img: HTMLImageElement, maxSide: number): HTMLCanvasElem
 }
 
 /**
- * Some covers are product mockups on a transparent or flat background, or a
- * cover letterboxed inside a square photo. Finds the cover's bounding box and
- * returns it cropped and scaled so the longest side is at most `maxSide`.
+ * Some covers are product mockups on a transparent or flat background, a
+ * cover letterboxed inside a square photo, or a picture book's square or
+ * landscape cover on the store's tall canvas. Finds the cover's bounding box
+ * and returns it cropped and scaled so the longest side is at most `maxSide`.
  */
 export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
   // Analyse at a small size for speed.
@@ -96,6 +97,11 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
   const nearWhite = luminance(bg) > 0.75 && Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b) < 28;
   const squarish = img.naturalHeight / img.naturalWidth < 1.2;
   const letterboxed = cornerSpread < 30 && nearWhite && squarish;
+  // The other way round: a picture book's cover, square or wider, set on the
+  // store's portrait canvas with white above and below it. It is trimmed only
+  // if that is what's left (the full width, and no taller than square), so a
+  // portrait cover's own white margins are never cut away.
+  const pillarboxed = cornerSpread < 30 && nearWhite && !squarish;
 
   const isContent = (i: number) => {
     if (transparent) return data[i + 3] > 200;
@@ -106,7 +112,7 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
   let y0 = 0;
   let x1 = sw - 1;
   let y1 = sh - 1;
-  if (transparent || letterboxed) {
+  if (transparent || letterboxed || pillarboxed) {
     const colHas = (x: number) => {
       let n = 0;
       for (let y = 0; y < sh; y++) if (isContent(at(x, y))) n++;
@@ -124,7 +130,8 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
     // Ignore tiny trims (JPEG noise) and implausible results.
     const keptW = (x1 - x0 + 1) / sw;
     const keptH = (y1 - y0 + 1) / sh;
-    if (keptW < 0.3 || keptH < 0.3 || (keptW > 0.97 && keptH > 0.97)) {
+    const picture = keptW > 0.97 && keptH < 0.9 && (x1 - x0 + 1) / (y1 - y0 + 1) >= 0.85;
+    if (keptW < 0.3 || keptH < 0.3 || (keptW > 0.97 && keptH > 0.97) || (pillarboxed && !transparent && !picture)) {
       x0 = 0;
       y0 = 0;
       x1 = sw - 1;

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PageLink } from "@/components/transitions/PageLink";
 import { upper } from "@/lib/format";
 import { LEGAL_PAGES, LEGAL_UPDATED, SELLER, type LegalPage } from "@/lib/legal";
 
@@ -11,20 +11,20 @@ export function LegalDoc({ page }: { page: LegalPage }) {
     <div className="legal">
       <header className="legal-nav">
         <div className="legal-bar">
-          <Link href="/" className="font-mono text-[17px] uppercase leading-none tracking-[0.03em] md:text-[20px]">
+          <PageLink href="/" className="font-mono text-[17px] uppercase leading-none tracking-[0.03em] md:text-[20px]">
             San Hô Books
-          </Link>
-          <Link href="/" className="t-label">
+          </PageLink>
+          <PageLink href="/" className="t-label">
             ← {upper("Về trang chủ")}
-          </Link>
+          </PageLink>
         </div>
         <nav aria-label="Chính sách" className="legal-tabs">
           <span className="t-label">[ {upper("Chính sách")} ]</span>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {LEGAL_PAGES.map((p) => (
-              <Link key={p.slug} href={`/${p.slug}`} className="t-label legal-tab" aria-current={p.slug === page.slug ? "page" : undefined}>
+              <PageLink key={p.slug} href={`/${p.slug}`} className="t-label legal-tab" aria-current={p.slug === page.slug ? "page" : undefined}>
                 {upper(p.label)}
-              </Link>
+              </PageLink>
             ))}
           </div>
         </nav>
@@ -79,7 +79,7 @@ export function LegalDoc({ page }: { page: LegalPage }) {
           {LEGAL_PAGES.map((p, i) => (
             <span key={p.slug}>
               {i > 0 && " | "}
-              <Link href={`/${p.slug}`}>{upper(p.label)}</Link>
+              <PageLink href={`/${p.slug}`}>{upper(p.label)}</PageLink>
             </span>
           ))}
         </p>

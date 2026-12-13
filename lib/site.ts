@@ -18,6 +18,9 @@ export const SITE_DESCRIPTION =
 /** What every page's Open Graph tags share (a page's own `openGraph` replaces the layout's, so each spreads this in). */
 export const OG_BASE = { siteName: SITE_NAME, locale: "vi_VN" } as const;
 
+/** Điểm sách: San Hô's blog, its posts at `/diem-sach/<slug>`. */
+export const BLOG_PATH = "/diem-sach";
+
 /** An absolute URL on the site. */
 export const absolute = (path: string) => `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 

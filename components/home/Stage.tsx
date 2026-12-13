@@ -1,22 +1,30 @@
 "use client";
 
 import Image from "next/image";
+import { PageLink } from "@/components/transitions/PageLink";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
-import type { BookScene, DetailItem, ReadRect, SceneBook, SceneCart, SceneReaderEvent } from "@/components/three/BookScene";
+import type { BookScene, CarriedBook, DetailItem, ReadRect, SceneBook, SceneCart, SceneReaderEvent } from "@/components/three/BookScene";
 import type { ReaderBook } from "@/components/three/readerPages";
+import { dropCarry, peekCarry, type BookCarry } from "@/lib/bookCarry";
 import { paperMotion, playClosing, playCoverDown, playFlap, playOpen, playPeel, playShut, warmPaper } from "@/lib/bookSound";
 import { savedSpread, saveSpread } from "@/lib/readingProgress";
 import { dominantColor, loadImage, trimCover } from "@/components/three/imageTools";
 import { cartLines } from "@/lib/cart";
+import { flyToCart } from "@/lib/cartFlight";
+import { markReturn, peekReturn, clearReturn, returnToBook } from "@/lib/returnTo";
+import { scopedBookHref, shelfHref } from "@/lib/shelfScope";
 import { NO_FILTER, isFiltered, matchBooks, searchFromFilter } from "@/lib/catalogFilter";
 import { hexToRgb } from "@/lib/color";
 import { copy } from "@/lib/copy";
 import { formatPrice, upper } from "@/lib/format";
+import { afterTransition } from "@/lib/pageTransition";
 import { PALETTE_KEYS, bookPalette, mixPalettes } from "@/lib/palette";
+import { motifOf, shelfBySlug, shelfPath } from "@/lib/sanho/shelves";
 import type { HomeData } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
+import { MotifMark } from "@/components/marks/MotifMark";
 import { CartView } from "./CartView";
 import { ReaderBar } from "./ReaderBar";
 import { StageLoader, StageReef } from "./StageCoral";
@@ -24,7 +32,7 @@ import { DetailStream, createDetailRefs } from "./DetailStream";
 import { bookFromPath, isCartPath } from "./HomeExperience";
 import { useLenis } from "./SmoothScroll";
 import { TitleMarquee, type MarqueeHandle, type MarqueeTitle } from "./TitleMarquee";
-import { useHome, useHomeActionsRef, useHomeStore, useMotion } from "./store";
+import { useHome, useHomeActionsRef, useHomeStore, useMotion, type HomeState } from "./store";
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -39,6 +47,13 @@ const PAGE_PARAM = "trang";
 
 /** The book chosen on the shelf, kept for this tab: scrolled away and back (or the page reloaded), it comes out again. */
 const SHELF_KEY = "sanho-shelf";
+
+/**
+ * A book carried in from a shelf's page waits for its cover in this page's scene: for the sharp one only this long
+ * once the small one is in, and for any at most this long (then it flies as it is).
+ */
+const CARRY_SHARP_MS = 700;
+const CARRY_WAIT_MS = 4000;
 
 /** Elements whose clicks belong to the DOM, not the 3D shelf. */
 const isUi = (target: EventTarget | null) =>
@@ -90,10 +105,32 @@ interface DetailState {
   expectedPath: string;
   /** The detail page has a history entry of its own (so Esc can go back). */
   pushed: boolean;
+  /** History entries this page has added since it was arrived at (a book page opened from a shelf goes back past them). */
+  own: number;
+  /** Leaving for a shelf's page: if going back didn't get there, go there instead. */
+  leaveTimer: number;
   pendingEnter: boolean;
   pendingLeave: { kind: "tour"; k: number } | { kind: "shelf"; sel: number } | null;
   /** A glide to another book's page (a title clicked): from which book, to which, between which scroll positions. */
   jump: { from: number; to: number; y0: number; y1: number; at: number } | null;
+  /** A book carried in from a shelf's page, until it is on its panel. */
+  carry: CarryRun | null;
+}
+
+/**
+ * A book carried in from a shelf's page (lib/bookCarry.ts). Its shelf is held
+ * up over the stage as it was left (the picture with the book) until this
+ * page's scene has the book; then the book flies from its seat there onto
+ * its panel, as from the home page's shelf, while the picture without it
+ * sinks away under the canvas.
+ */
+interface CarryRun {
+  data: BookCarry;
+  /** Where the book stood, in the stage's own coordinates (the scene's starting pose). */
+  from: CarriedBook;
+  /** When the page went up holding it (`performance.now()`); −1 until then. */
+  since: number;
+  flying: boolean;
 }
 
 /**
@@ -131,28 +168,36 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const [firstBook] = useState(() => store.get().current);
   const [detailRefs] = useState(createDetailRefs);
   const streamRef = useRef<HTMLDivElement>(null);
+  // A book carried in from a shelf's page opens as from the home page's shelf (see "carried in" below).
+  const [carried] = useState(() => (store.get().detail ? peekCarry(books[store.get().current]?.slug) : null));
+  // (And the rest of the stream waits for it to land: mounting every page now would hold up its flight.)
+  const [streamHeld, setStreamHeld] = useState(() => !!carried);
   const det = useRef<DetailState>({
-    phase: store.get().detail ? "detail" : "home",
-    from: "direct",
-    origin: -1,
+    phase: store.get().detail ? (carried ? "opening" : "detail") : "home",
+    from: carried ? "shelf" : "direct",
+    origin: carried ? store.get().current : -1,
     frozenT: 0,
-    mix: store.get().detail ? 1 : 0,
-    panelOpen: 1,
-    enter: store.get().detail ? 1 : 0,
+    mix: store.get().detail && !carried ? 1 : 0,
+    panelOpen: carried ? 0 : 1,
+    enter: store.get().detail && !carried ? 1 : 0,
     exit: 0,
     drop: 0,
     dropIndex: -1,
     tl: null,
     expectedPath: pathname,
     pushed: false,
+    own: 0,
+    leaveTimer: 0,
     // A book URL positions itself on its page once mounted.
     pendingEnter: store.get().detail,
     pendingLeave: null,
     jump: null,
+    carry: carried ? { data: carried, from: carried.cover, since: -1, flying: false } : null,
   });
   /** Book pages: the page colours are being blended by scroll (the palette effect leaves them alone meanwhile). */
   const paletteScrub = useRef(false);
   const cartCardRef = useRef<HTMLDivElement>(null);
+  const pileCtrlRef = useRef<HTMLDivElement>(null);
   const cartSt = useRef<CartState>({
     phase: store.get().cartView ? "open" : "closed",
     mix: store.get().cartView ? 1 : 0,
@@ -206,6 +251,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const readerEndRef = useRef<HTMLButtonElement>(null);
   const openPillRef = useRef<HTMLDivElement>(null);
   const indexById = useMemo(() => new Map(books.map((b, i) => [b.id, i])), [books]);
+  // Each book's creature, for the reef behind the shelf.
+  const reefMotifs = useMemo(() => books.map(motifOf), [books]);
 
   const stageRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
@@ -218,6 +265,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const lenisRef = useRef(lenis);
   const geo = useRef<Geometry | null>(null);
   const reduced = useRef(false);
+  /** The book being read on a detail page, and where its page's top was on screen (as of the last frame). */
+  const anchor = useRef<{ i: number; top: number } | null>(null);
   const autoplay = useRef<{ cancelled: boolean; running: boolean; call: gsap.core.Tween | null }>({
     cancelled: false,
     running: false,
@@ -251,6 +300,19 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   }, [store]);
 
   const shelf = useMemo(() => shelfOrder(books.length, F), [books.length, F]);
+  // The book pages one after another: every book, as the shelf stands; or, for a book opened from one of the
+  // shelves' pages, that shelf's books only, as its row stood. Read through a ref by the long-lived handlers.
+  const scope = useHome((s) => s.scope);
+  const stream = useMemo(() => {
+    if (!scope) return shelf;
+    const slotOf = new Array<number>(books.length);
+    scope.order.forEach((i, k) => (slotOf[i] = k));
+    return { order: scope.order, slotOf, seed: scope.order[0] ?? 0 };
+  }, [scope, shelf, books.length]);
+  const flow = useRef(stream);
+  useLayoutEffect(() => {
+    flow.current = stream;
+  }, [stream]);
   // "Tìm sách": the shelf shows only what the search and filters match, in their order. When nothing matches it
   // says so: the row (left as it was) sinks out of sight and the shelf shows "no results" with a way back.
   const filter = useHome((s) => s.filter);
@@ -272,7 +334,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     if (rowOrder !== shelf.order) scene.prioritize(rowOrder);
   }, [rowOrder, noMatch, shelf.order]);
   // The title strip and the shelf's list follow the filtered row while the shelf shows.
-  const stripOrder = !detail && phase === "shelf" ? rowOrder : shelf.order;
+  const stripOrder = !detail && phase === "shelf" ? rowOrder : stream.order;
   const stripSlotOf = useMemo(() => {
     const m: Record<number, number> = {};
     stripOrder.forEach((i, k) => (m[i] = k));
@@ -284,9 +346,15 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   useEffect(() => {
     stripSlotRef.current = stripSlotOf;
   }, [stripSlotOf]);
+  // A highlighted book is tagged with its section's shelf (a Giới book's category is another shelf's).
   const titles = useMemo<MarqueeTitle[]>(
-    () => stripOrder.map((i) => ({ key: books[i].id, title: books[i].title, tag: books[i].tag })),
-    [books, stripOrder],
+    () =>
+      stripOrder.map((i) => ({
+        key: books[i].id,
+        title: books[i].title,
+        tag: (i < featured.length ? shelfBySlug(featured[i].shelf)?.name : undefined) ?? books[i].tag,
+      })),
+    [books, featured, stripOrder],
   );
   const sceneBooks = useMemo<SceneBook[]>(
     () =>
@@ -374,13 +442,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
 
   /* ---------------------------- selection --------------------------- */
 
-  const neighbours = useCallback(
-    (i: number) => {
-      const slot = shelf.slotOf[i];
-      return [i, shelf.order[slot - 1], shelf.order[slot + 1]].filter((x) => x !== undefined);
-    },
-    [shelf],
-  );
+  const neighbours = useCallback((i: number) => {
+    const { order, slotOf } = flow.current;
+    const slot = slotOf[i];
+    return slot === undefined ? [i] : [i, order[slot - 1], order[slot + 1]].filter((x) => x !== undefined);
+  }, []);
 
   /** Select a shelf book: it turns cover-out, the previous one turns back, the row glides over. */
   const selectIndex = useCallback(
@@ -470,6 +536,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       marqueeRef.current?.measure();
       revealMarquee();
 
+      // Not while a page transition is running: the scene's first frames would hold it up.
+      await afterTransition();
       const { BookScene } = await import("@/components/three/BookScene");
       if (disposed || !canvasRef.current) return;
       try {
@@ -483,6 +551,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
             if (index === store.get().current || store.get().detail) applyPalette.current();
           },
           onReader: (e) => readerEvent.current(e),
+          // Carried in from a shelf's page: only that book loads until it has landed (see endCarry).
+          carried: det.current.carry ? det.current.origin : undefined,
         });
       } catch (err) {
         console.warn("WebGL unavailable, showing the page without the 3D shelf.", err);
@@ -499,11 +569,13 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
       scene.setEmpty(noMatchRef.current);
       measure();
-      // A book URL: the home page underneath is that book's place on the tour or the shelf.
+      // A book URL: the home page underneath is that book's place on the tour or the shelf. (One carried in from a
+      // shelf's page leaves from a shelf, lit as one; this scene's own shelf stays out of sight meanwhile.)
       const opening = store.get().detail ? store.get().current : -1;
       if (opening >= 0) {
-        if (opening >= F) scene.jumpToShelf(opening, false);
-        det.current.frozenT = opening >= F ? F : opening;
+        const onShelf = opening >= F || !!det.current.carry;
+        if (onShelf) scene.jumpToShelf(opening, false);
+        det.current.frozenT = onShelf ? F : opening;
         scene.focus(neighbours(opening));
       } else {
         // The book last chosen on the shelf in this tab stands out again when the reader gets there.
@@ -519,6 +591,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           store.set({ selected: kept });
         }
         scene.focus(neighbours(store.get().selected));
+      }
+      // The cart's page: its books before the tour's (their spines make the stack, which waits for them).
+      if (store.get().cartView) {
+        const ids = new Set(store.get().cart);
+        scene.prioritize(books.flatMap((b, i) => (ids.has(b.id) ? [i] : [])));
       }
       await Promise.race([scene.ready, new Promise((r) => setTimeout(r, 6000))]);
       if (disposed) return;
@@ -664,6 +741,124 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     }
   }, [detailRefs]);
 
+  /** A book carried in from a shelf's page is on its panel (or the page is going): its shelf's pictures come down. */
+  const endCarry = useCallback(() => {
+    const c = det.current.carry;
+    if (!c) return;
+    det.current.carry = null;
+    c.data.full.remove();
+    c.data.row.remove();
+    if (canvasRef.current) canvasRef.current.style.visibility = "";
+    dropCarry(c.data);
+    // The page's other books and pages, held back while it flew; and its colours ease as usual again.
+    sceneRef.current?.hush(null);
+    setStreamHeld(false);
+    document.documentElement.removeAttribute("data-palette-quick");
+  }, []);
+
+  /**
+   * The page opens round book `i` (Stripe Press): the copy slides in beside
+   * it, its parts fading in one by one, as the book comes over onto its panel
+   * (from the tour, the shelf — here or on a shelf's page — or rising in).
+   */
+  const beginOpening = useCallback(
+    (i: number) => {
+      const D = det.current;
+      const col = detailRefs.cols.get(i);
+      if (col) {
+        col.removeAttribute("data-reveal");
+        void col.offsetWidth;
+        // From the tour the copy comes in as the narrowing artwork uncovers it.
+        col.style.setProperty("--reveal-delay", D.from === "shelf" ? "300ms" : "260ms");
+        col.setAttribute("data-reveal", "");
+      }
+      const tl = gsap.timeline({
+        onComplete: () => {
+          D.phase = "detail";
+          clearOpening();
+          endCarry();
+        },
+      });
+      if (reduced.current) tl.set(D, { mix: 1, panelOpen: 1, enter: 0 });
+      else if (D.from === "tour") tl.to(D, { mix: 1, panelOpen: 1, duration: 0.64, ease: "power1.inOut" }, 0.04);
+      else if (D.from === "shelf") {
+        tl.to(D, { mix: 1, duration: 0.95, ease: "power2.inOut" }, 0).to(D, { panelOpen: 1, duration: 0.55, ease: "power3.out" }, 0.12);
+      } else tl.to(D, { mix: 1, duration: 0.45, ease: "power1.out" }, 0).to(D, { enter: 0, duration: 1.5, ease: "power2.out" }, 0.05);
+      D.tl = tl;
+    },
+    [clearOpening, detailRefs, endCarry],
+  );
+
+  /** The page to `y` at once (Lenis first told of the page's height, which has just changed). */
+  const scrollNow = useCallback((y: number) => {
+    const l = lenisRef.current;
+    if (l) {
+      l.resize();
+      l.scrollTo(y, { immediate: true, force: true });
+    } else window.scrollTo(0, y);
+  }, []);
+
+  // A book URL: its page stands under the title strip from the first paint, not wherever the page it was opened
+  // from had been scrolled to (the rest of the stream comes in a frame later and keeps it there: see "DOM swaps").
+  useLayoutEffect(() => {
+    if (!det.current.pendingEnter) return;
+    const el = detailRefs.articles.get(store.get().current);
+    if (el) scrollNow(el.getBoundingClientRect().top + window.scrollY - (stripRef.current?.offsetHeight ?? 0));
+  }, [detailRefs, scrollNow, store]);
+
+  // Carried in from a shelf's page: until this page's scene has the book, the shelf is held up as it was left (where
+  // it was on the screen) over the stage, whose own canvas stays hidden; the book's panel is shut to a slit and its
+  // copy held back. Before the first paint, so the shelf never goes. (The book then flies: see the frame loop.)
+  useLayoutEffect(() => {
+    const c = det.current.carry;
+    const sticky = stickyRef.current;
+    const canvas = canvasRef.current;
+    if (!c || !sticky || !canvas) return;
+    const { rect, cover, full, row } = c.data;
+    full.dataset.carry = "full";
+    row.dataset.carry = "row";
+    for (const shot of [full, row]) {
+      shot.setAttribute("aria-hidden", "true");
+      Object.assign(shot.style, {
+        position: "fixed",
+        left: `${rect.x}px`,
+        top: `${rect.y}px`,
+        width: `${rect.w}px`,
+        height: `${rect.h}px`,
+        pointerEvents: "none",
+      });
+    }
+    // Under the canvas, the shelf without the book (it sinks as the book flies); over it, the shelf as it was.
+    row.style.visibility = "hidden";
+    canvas.before(row);
+    canvas.after(full);
+    canvas.style.visibility = "hidden";
+    const box = sticky.getBoundingClientRect();
+    c.from = { ...cover, cx: cover.cx - box.left, cy: cover.cy - box.top };
+    c.since = performance.now();
+    const i = store.get().current;
+    // The page takes the book's colours meanwhile (the shelf's page had read them off its cover), sooner than usual and
+    // quicker (globals.css): easing them restyles the whole page every frame, which would hold up the book's flight.
+    const root = document.documentElement;
+    if (c.data.color) {
+      if (!palettes.current.has(i)) palettes.current.set(i, c.data.color);
+      root.setAttribute("data-palette-quick", "");
+      for (const [k, v] of Object.entries(bookPalette(c.data.color, { dark: store.get().theme === "night" }))) root.style.setProperty(k, v);
+    }
+    detailRefs.panels.get(i)?.style.setProperty("clip-path", "inset(50% 0% 50% 0% round 10px)");
+    const col = detailRefs.cols.get(i);
+    if (col) {
+      col.style.setProperty("--reveal-delay", "3600s");
+      col.setAttribute("data-reveal", "");
+    }
+    return () => {
+      full.remove();
+      row.remove();
+      canvas.style.visibility = "";
+      root.removeAttribute("data-palette-quick");
+    };
+  }, [detailRefs, store]);
+
   /**
    * Where a book is read: on a detail page its artwork panel, on the home
    * page the stage below the title strip (between it and the bottom bar).
@@ -698,11 +893,12 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         const index = indexById.get(l.id);
         return index === undefined ? [] : [{ index, qty: l.qty }];
       });
-      return { mix: C.mix, stack: C.stack, lines, card, hover: st.cartHover };
+      // A book asked about (taking it all out) stands out of the stack until it is answered.
+      return { mix: C.mix, stack: C.stack, lines, card, hover: st.cartAsk >= 0 ? st.cartAsk : st.cartHover };
     };
-    // While the stack is up the canvas is cut to the card (books rise from behind its bottom edge and slide away
-    // behind its left one, as on Stripe Press); the page's own books slide out and back unclipped. A book read up
-    // close keeps to its reading area the same way.
+    // While the stack is up the canvas is cut to the card (books drop in past its top edge and rise away past it, or
+    // slide away behind its left one); the page's own books slide out and back unclipped. A book read up close keeps
+    // to its reading area the same way.
     let clipped = "";
     const insetOf = ({ cx, cy, w, h }: ReadRect) => {
       const vw = window.innerWidth;
@@ -737,10 +933,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
       const probe = g.top + (g.vh - g.top) * 0.45;
       const span = (g.vh - g.top) * 0.36;
-      const slot = shelf.slotOf[cur] ?? 0;
+      const { order, slotOf } = flow.current;
+      const slot = slotOf[cur] ?? 0;
       const curEl = detailRefs.articles.get(cur);
-      const prev = shelf.order[slot - 1];
-      const next = shelf.order[slot + 1];
+      const prev = order[slot - 1];
+      const next = order[slot + 1];
       if (curEl && prev !== undefined) {
         const p = 0.5 + (probe - curEl.getBoundingClientRect().top) / span;
         if (p < 1) return { a: prev, b: cur, p: clamp(p, 0, 1) };
@@ -827,19 +1024,23 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         let cur = state.current;
         if (D.phase === "detail") {
           const probe = top + (vh - top) * 0.45;
-          const at = shelf.slotOf[cur] ?? 0;
+          const { order, slotOf } = flow.current;
+          const at = slotOf[cur] ?? 0;
           let best = cur;
-          for (let k = Math.max(0, at - 3); k <= Math.min(books.length - 1, at + 3); k++) {
-            const el = detailRefs.articles.get(shelf.order[k]);
+          for (let k = Math.max(0, at - 3); k <= Math.min(order.length - 1, at + 3); k++) {
+            const el = detailRefs.articles.get(order[k]);
             if (!el) continue;
-            if (el.getBoundingClientRect().top <= probe) best = shelf.order[k];
+            if (el.getBoundingClientRect().top <= probe) best = order[k];
             else break;
           }
           if (best !== cur) {
             cur = best;
             const path = `/book/${books[cur].slug}`;
             D.expectedPath = path;
-            window.history.replaceState(null, "", path);
+            // Opened from a shelf, the address keeps saying so (and that shelf, once back, chooses this book).
+            const sc = state.scope;
+            window.history.replaceState(null, "", sc ? scopedBookHref(books[cur].slug, sc.shelf, sc.filter) : path);
+            if (sc) returnToBook(books[cur].id);
             // Not a navigation, so the title has to follow by hand (as generateMetadata words it).
             document.title = `${books[cur].title} — San Hô Books`;
             scene?.focus(neighbours(cur));
@@ -848,9 +1049,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         }
         // Artwork panels on screen: the book being read and its neighbours.
         const items: DetailItem[] = [];
-        const at = shelf.slotOf[cur] ?? 0;
+        const { order: run, slotOf: runSlot } = flow.current;
+        const at = runSlot[cur] ?? 0;
+        anchor.current = { i: cur, top: detailRefs.articles.get(cur)?.getBoundingClientRect().top ?? 0 };
         for (let k = at - 1; k <= at + 1; k++) {
-          const i = shelf.order[k];
+          const i = run[k];
           if (i === undefined) continue;
           const panel = detailRefs.panels.get(i);
           const row = detailRefs.rows.get(i);
@@ -870,17 +1073,38 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           cy += D.enter * r.height * 0.9 - D.exit * vh * 0.8;
           items.push({ index: i, cx: r.left + r.width / 2, cy, w: r.width, h: r.height, o, read });
         }
+        // Carried in from a shelf's page: once this scene has the book's cover (or it has waited long enough), the
+        // book flies from where it stood there, the shelf's picture without it sinking away as the rest of the home
+        // page's shelf would. This scene's own books stay out of sight.
+        const c = D.carry;
+        const waited = c && c.since >= 0 ? performance.now() - c.since : -1;
+        const cover = c && scene ? scene.coverIn(D.origin) : 0;
+        if (c && !c.flying && waited >= 0 && D.phase === "opening" && (cover === 2 || (cover === 1 && waited > CARRY_SHARP_MS) || waited > CARRY_WAIT_MS)) {
+          c.flying = true;
+          const box = stickyRef.current?.getBoundingClientRect();
+          if (box) c.from = { ...c.data.cover, cx: c.data.cover.cx - box.left, cy: c.data.cover.cy - box.top };
+          c.data.full.remove();
+          c.data.row.style.visibility = "";
+          if (canvasRef.current) canvasRef.current.style.visibility = "";
+          scene?.invalidate();
+          beginOpening(D.origin);
+        }
+        if (c?.flying) {
+          const s = clamp(D.mix * 2.2, 0, 1);
+          c.data.row.style.transform = `translate3d(0, ${((c.data.rect.h * 0.9 + c.data.cover.h) * s * s).toFixed(1)}px, 0)`;
+          if (s >= 0.999) c.data.row.style.visibility = "hidden";
+        }
         // The rest of the home page is gone by the time the opened book is halfway over.
-        const sink = clamp(D.mix * 2.2, 0, 1);
-        scene?.render({ t: D.frozenT, speed: 0, dt, detail: { mix: D.mix, origin: D.origin, sink, items }, cart });
+        const sink = c ? 1 : clamp(D.mix * 2.2, 0, 1);
+        scene?.render({ t: D.frozenT, speed: 0, dt, detail: { mix: D.mix, origin: D.origin, sink, items, from: c?.from ?? null }, cart });
         const anchorX = wide ? vw * 0.3 : null;
         const pair = D.phase === "detail" ? bookPair(cur, y) : null;
         if (pair && pair.p > 0 && !reduced.current) {
           // Between two books: the title strip and the page's colours follow the scroll from one to the other.
-          marqueeRef.current?.setBetween(shelf.slotOf[pair.a] ?? 0, shelf.slotOf[pair.b] ?? 0, pair.p, { anchorX });
+          marqueeRef.current?.setBetween(runSlot[pair.a] ?? 0, runSlot[pair.b] ?? 0, pair.p, { anchorX });
           scrubPalette(pair.a, pair.b, pair.p);
         } else {
-          marqueeRef.current?.setActive(shelf.slotOf[cur] ?? 0, { anchorX, instant: reduced.current });
+          marqueeRef.current?.setActive(runSlot[cur] ?? 0, { anchorX, instant: reduced.current });
           if (paletteScrub.current) scrubPalette(cur, cur, 1);
         }
         store.set({ current: cur, section: "detail", stageActive: true });
@@ -988,9 +1212,30 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     };
     gsap.ticker.add(tick);
     return () => gsap.ticker.remove(tick);
-  }, [F, books, detailRefs, indexById, lenis, motion, neighbours, readRectFor, returnFor, selectIndex, shapeOpening, shelf, showPills, store, tFromScroll]);
+  }, [F, beginOpening, books, detailRefs, indexById, lenis, motion, neighbours, readRectFor, returnFor, selectIndex, shapeOpening, shelf, showPills, store, tFromScroll]);
 
   /* --------------------------- detail pages -------------------------- */
+
+  // The stream changing under a detail page (it ceases to follow a shelf, or starts to: back or forward between
+  // book pages) adds or removes pages above the one being read: keep that page where it was on screen.
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    const el = a ? detailRefs.articles.get(a.i) : undefined;
+    if (!a || !el || !store.get().detail) return;
+    const dy = el.getBoundingClientRect().top - a.top;
+    if (Math.abs(dy) < 1) return;
+    const l = lenisRef.current;
+    if (l) {
+      l.resize();
+      l.scrollTo(l.scroll + dy, { immediate: true, force: true });
+    } else window.scrollBy(0, dy);
+  }, [stream, detailRefs, store]);
+
+  // Leaving for a shelf's page: nothing left to wait for once this page has gone.
+  useEffect(() => {
+    const D = det.current;
+    return () => window.clearTimeout(D.leaveTimer);
+  }, []);
 
   // Opening, leaving and moving between books' detail pages. The URL follows
   // (pushed when a page opens, replaced while reading on into the next book)
@@ -1007,14 +1252,51 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     };
     const navigate = (path: string, how: "push" | "back") => {
       D.expectedPath = path.split("?")[0];
+      D.own = Math.max(0, D.own + (how === "back" ? -1 : 1));
       if (how === "back") router.back();
       else router.push(path, { scroll: false });
     };
+    /** A book's address: opened from a shelf (and on it), it says so. */
+    const bookUrl = (i: number) => {
+      const sc = store.get().scope;
+      return sc && sc.order.includes(i) ? scopedBookHref(books[i].slug, sc.shelf, sc.filter) : `/book/${books[i].slug}`;
+    };
+    /**
+     * A page arrived at from one of the shelves' pages (a book from its shelf, or the cart): back there — the
+     * browser's Back when that page is the entry before this one, else to it (that book chosen on its row).
+     */
+    const leaveForShelves = (sc: HomeState["scope"]) => {
+      const book = store.get().detail ? books[store.get().current] : undefined;
+      const mark = peekReturn();
+      const back = !!mark && mark.shelf === (sc?.shelf ?? null) && D.own === 0 && window.history.length > 1;
+      const from = window.location.pathname;
+      if (back && mark) {
+        if (book && sc) markReturn({ ...mark, book: book.id });
+        router.back();
+      } else if (sc) {
+        const href = shelfHref(sc.shelf, sc.filter);
+        markReturn({ href, title: sc.title, y: null, shelf: sc.shelf, book: book?.id ?? null });
+        router.push(`${href}#shelf-books`);
+      } else {
+        router.push("/");
+      }
+      // A Back that didn't leave this page (the entry before wasn't that page after all): go there instead.
+      window.clearTimeout(D.leaveTimer);
+      if (back && sc) {
+        D.leaveTimer = window.setTimeout(() => {
+          if (window.location.pathname === from) router.push(`${shelfHref(sc.shelf, sc.filter)}#shelf-books`);
+        }, 900);
+      }
+    };
     /** Glide the stream to another book's page. */
-    const jump = (i: number) => {
-      if (store.get().reading) sceneRef.current?.closeBook();
+    const jump = (i: number, tries = 0) => {
       const el = detailRefs.articles.get(i);
-      if (!el) return;
+      // Not in the stream yet (it is changing to take that book in): once it has.
+      if (!el) {
+        if (tries < 4) requestAnimationFrame(() => jump(i, tries + 1));
+        return;
+      }
+      if (store.get().reading) sceneRef.current?.closeBook();
       const y = el.getBoundingClientRect().top + window.scrollY - (stripRef.current?.offsetHeight ?? 0);
       const l = lenisRef.current;
       // The colours and the title strip go straight from this book to that one, not through every book between.
@@ -1054,8 +1336,20 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       if (!st.detail || D.phase === "closing") return;
       if (st.reading) sceneRef.current?.closeBook();
       D.tl?.kill();
-      clearOpening();
       D.phase = "closing";
+      if (st.scope && !viaRouter) {
+        // Opened from a shelf: back to it, the book flying up and away as the page goes. (Carried in from there and
+        // not yet on its panel, it leaves as it stands: its shelf's pictures go with the page, so this stage's own
+        // shelf never shows.)
+        if (D.carry) dropCarry(D.carry.data);
+        else clearOpening();
+        streamRef.current?.setAttribute("data-leaving", "");
+        D.tl = gsap.timeline().to(D, { exit: 1, duration: reduced.current ? 0.01 : 0.36, ease: "power2.in" }, 0);
+        leaveForShelves(st.scope);
+        return;
+      }
+      clearOpening();
+      endCarry();
       const i = st.current;
       const toTour = st.detailReturn === "home" && i < F;
       // The page's copy fades at once while the book flies up and away;
@@ -1099,7 +1393,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       stopHome();
       showPills(false);
       sceneRef.current?.setHovered(-1);
-      store.set({ cartView: true, cartHover: -1, hovered: -1, lookInside: null, formatHover: null });
+      store.set({ cartView: true, cartHover: -1, cartPick: -1, cartAsk: -1, hovered: -1, lookInside: null, formatHover: null });
       stickyRef.current?.setAttribute("data-cart", "");
       stickyRef.current?.setAttribute("data-cart-open", "");
       lenisRef.current?.stop();
@@ -1116,7 +1410,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       if (!viaRouter) {
         navigate("/cart", "push");
         C.pushed = true;
-      }
+      } else D.own++;
     };
     const closeCart = (toBook?: number, viaRouter = false) => {
       const C = cartSt.current;
@@ -1124,7 +1418,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       C.tl?.kill();
       C.phase = "closing";
       C.stack = false;
-      store.set({ cartView: false, cartHover: -1 });
+      store.set({ cartView: false, cartHover: -1, cartPick: -1, cartAsk: -1 });
       stickyRef.current?.removeAttribute("data-cart-open");
       const quick = reduced.current;
       const done = () => {
@@ -1140,18 +1434,27 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       C.tl = gsap.timeline({ onComplete: done }).to(C, { mix: 0, duration: quick ? 0.01 : 0.6, ease: "none" }, quick ? 0 : 0.42);
       const st = store.get();
       if (toBook !== undefined) {
-        // The cart's history entry becomes the book's.
-        const path = `/book/${books[toBook].slug}`;
-        D.expectedPath = path;
-        router.replace(path, { scroll: false });
-      } else if (!viaRouter) {
-        const under = st.detail ? `/book/${books[st.current].slug}` : `/${searchFromFilter(st.filter, "")}`;
-        if (C.pushed) navigate(under, "back");
-        else {
-          D.expectedPath = under.split("?")[0];
-          router.replace(under, { scroll: false });
+        // The cart's history entry becomes the book's: on through the shelf a book page was opened from, if the book
+        // is on it; otherwise through every book (and a cart opened from a shelves' page is left behind).
+        if (st.scope && !st.scope.order.includes(toBook)) store.set({ scope: null });
+        if (st.cartFrom) {
+          store.set({ cartFrom: null });
+          clearReturn();
         }
-      }
+        const url = bookUrl(toBook);
+        D.expectedPath = url.split("?")[0];
+        router.replace(url, { scroll: false });
+      } else if (!viaRouter) {
+        if (st.cartFrom && !st.detail) leaveForShelves(null);
+        else {
+          const under = st.detail ? bookUrl(st.current) : `/${searchFromFilter(st.filter, "")}`;
+          if (C.pushed) navigate(under, "back");
+          else {
+            D.expectedPath = under.split("?")[0];
+            router.replace(under, { scroll: false });
+          }
+        }
+      } else D.own = Math.max(0, D.own - 1);
       C.pushed = false;
     };
     /*
@@ -1265,20 +1568,13 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     return () => {
       actionsRef.current = null;
     };
-  }, [F, actionsRef, books, clearOpening, detailRefs, motion, neighbours, readRectFor, returnFor, router, shelf, showPills, store, syncReadUrl]);
+  }, [F, actionsRef, books, clearOpening, detailRefs, endCarry, motion, neighbours, readRectFor, returnFor, router, shelf, showPills, store, syncReadUrl]);
 
   // The DOM swaps (home content ↔ detail stream) happen on render; position
   // the page and start the animations before the browser paints.
   useLayoutEffect(() => {
     const D = det.current;
-    const l = lenisRef.current;
     const stripH = stripRef.current?.offsetHeight ?? 0;
-    const scrollNow = (y: number) => {
-      if (l) {
-        l.resize();
-        l.scrollTo(y, { immediate: true, force: true });
-      } else window.scrollTo(0, y);
-    };
 
     if (detail && streamOn && fullStream && D.pendingEnter) {
       D.pendingEnter = false;
@@ -1287,29 +1583,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       if (el) scrollNow(el.getBoundingClientRect().top + window.scrollY - stripH);
       streamRef.current?.removeAttribute("data-leaving");
       applyPalette.current();
-      if (D.phase === "opening") {
-        // The copy slides in beside the book, its parts fading in one by one.
-        const col = detailRefs.cols.get(i);
-        if (col) {
-          col.removeAttribute("data-reveal");
-          void col.offsetWidth;
-          // From the tour the copy comes in as the narrowing artwork uncovers it.
-          col.style.setProperty("--reveal-delay", D.from === "shelf" ? "300ms" : "260ms");
-          col.setAttribute("data-reveal", "");
-        }
-        const tl = gsap.timeline({
-          onComplete: () => {
-            D.phase = "detail";
-            clearOpening();
-          },
-        });
-        if (reduced.current) tl.set(D, { mix: 1, panelOpen: 1, enter: 0 });
-        else if (D.from === "tour") tl.to(D, { mix: 1, panelOpen: 1, duration: 0.64, ease: "power1.inOut" }, 0.04);
-        else if (D.from === "shelf") {
-          tl.to(D, { mix: 1, duration: 0.95, ease: "power2.inOut" }, 0).to(D, { panelOpen: 1, duration: 0.55, ease: "power3.out" }, 0.12);
-        } else tl.to(D, { mix: 1, duration: 0.45, ease: "power1.out" }, 0).to(D, { enter: 0, duration: 1.5, ease: "power2.out" }, 0.05);
-        D.tl = tl;
-      }
+      // (Carried in from a shelf's page, it opens once this page's scene has the book: see the frame loop.)
+      if (D.phase === "opening" && !D.carry) beginOpening(i);
     }
 
     if (!detail && D.pendingLeave) {
@@ -1346,7 +1621,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
       applyPalette.current();
     }
-  }, [detail, streamOn, fullStream, clearOpening, detailRefs, measure, store]);
+  }, [detail, streamOn, fullStream, beginOpening, clearOpening, detailRefs, measure, scrollNow, store]);
 
   // The cart's URL loaded directly: the page underneath stays put and the canvas covers the viewport.
   useEffect(() => {
@@ -1355,6 +1630,27 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     stickyRef.current?.setAttribute("data-cart-open", "");
     lenis?.stop();
   }, [lenis]);
+
+  // The stack: what can be done to the book pointed at (CartView) sits by its right end, following it as the pile
+  // moves (from the frame before: the scene works out where the book lies as it draws).
+  useEffect(() => {
+    const place = () => {
+      const el = pileCtrlRef.current;
+      if (!el) return;
+      const r = store.get().cartView ? (sceneRef.current?.cartLineRect(Number(el.dataset.index)) ?? null) : null;
+      const box = r ? canvasRef.current?.getBoundingClientRect() : null;
+      if (!r || !box) {
+        if (el.style.visibility !== "hidden") el.style.visibility = "hidden";
+        return;
+      }
+      // As tall as the line (so the pointer can come across to it from any of its copies), its buttons in the middle.
+      el.style.transform = `translate3d(${(box.left + r.x + r.w).toFixed(1)}px, ${(box.top + r.y).toFixed(1)}px, 0)`;
+      el.style.height = `${Math.max(r.h, 44).toFixed(1)}px`;
+      el.style.visibility = "";
+    };
+    gsap.ticker.add(place);
+    return () => gsap.ticker.remove(place);
+  }, [store]);
 
   // The cart's books load first while the cart shows (their spines make the stack).
   useEffect(() => {
@@ -1372,7 +1668,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     return store.subscribe(apply);
   }, [books, store]);
 
-  // Into the cart (Stripe Press): the book on screen turns once round as a copy goes in, once back as one comes out.
+  // Into the cart: the book on screen turns once round as a copy goes in (and the copy flies off it into the cart's
+  // button, lib/cartFlight.ts), once back as one comes out.
   useEffect(() => {
     let lastCart: number[] | null = null;
     let before = new Map<number, number>();
@@ -1381,12 +1678,25 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       for (const id of cart) m.set(id, (m.get(id) ?? 0) + 1);
       return m;
     };
-    const spin = (id: number, dir: 1 | -1) => {
+    const spin = (id: number, dir: 1 | -1, copies: number) => {
       const i = indexById.get(id);
       const s = store.get();
-      if (i === undefined || s.cartView) return;
+      const scene = sceneRef.current;
+      if (i === undefined || s.cartView || !scene) return;
       const onScreen = s.detail ? i === s.current : s.phase === "shelf" ? i === s.selected : i === s.current;
-      if (onScreen) sceneRef.current?.cartSpin(i, dir);
+      if (!onScreen) return;
+      scene.cartSpin(i, dir);
+      const r = dir > 0 ? scene.bookRect(i) : null;
+      const box = r ? canvasRef.current?.getBoundingClientRect() : null;
+      if (!r || !box) return;
+      const b = books[i];
+      flyToCart({
+        from: { x: box.left + r.x, y: box.top + r.y, w: r.w, h: r.h },
+        picture: scene.coverPicture(i),
+        src: b.cover.sm,
+        aspect: b.dims.w / b.dims.h,
+        copies,
+      });
     };
     const apply = () => {
       const s = store.get();
@@ -1394,25 +1704,29 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       const now = counts(s.cart);
       // The saved cart arriving isn't anything being put in.
       if (lastCart !== null) {
-        for (const [id, n] of now) if (n !== (before.get(id) ?? 0)) spin(id, n > (before.get(id) ?? 0) ? 1 : -1);
-        for (const id of before.keys()) if (!now.has(id)) spin(id, -1);
+        for (const [id, n] of now) {
+          const was = before.get(id) ?? 0;
+          if (n !== was) spin(id, n > was ? 1 : -1, Math.abs(n - was));
+        }
+        for (const [id, n] of before) if (!now.has(id)) spin(id, -1, n);
       }
       lastCart = s.cart;
       before = now;
     };
     apply();
     return store.subscribe(apply);
-  }, [indexById, store]);
+  }, [books, indexById, store]);
 
-  // The rest of the stream: straight after hydration on a book URL, and while
-  // the home page is idle otherwise (so opening a book doesn't stall on
-  // rendering every page at the click).
+  // The rest of the stream: straight after hydration on a book URL (carried
+  // in from a shelf's page, once the book has landed), and while the home
+  // page is idle otherwise (so opening a book doesn't stall on rendering every
+  // page at the click).
   useEffect(() => {
-    if (!fullStream) {
+    if (!fullStream && !streamHeld) {
       const id = requestAnimationFrame(() => setFullStream(true));
       return () => cancelAnimationFrame(id);
     }
-  }, [fullStream]);
+  }, [fullStream, streamHeld]);
   const sceneReady = useHome((s) => s.sceneReady);
   useEffect(() => {
     if (streamOn || !sceneReady) return;
@@ -1435,8 +1749,9 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   useEffect(() => {
     if (!store.get().detail) return;
     const abort = new AbortController();
-    const at = shelf.slotOf[store.get().current] ?? 0;
-    for (const i of [shelf.order[at], shelf.order[at + 1], shelf.order[at - 1]]) {
+    const { order, slotOf } = flow.current;
+    const at = slotOf[store.get().current] ?? 0;
+    for (const i of [order[at], order[at + 1], order[at - 1]]) {
       if (i === undefined || palettes.current.has(i)) continue;
       const book = books[i];
       loadImage(book.cover.sm, abort.signal)
@@ -1671,6 +1986,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       return scene.pick(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
     };
 
+    // The pile: leaving a book, what can be done to it stays a moment (the pointer may be on its way over to it).
+    let unpick = 0;
     const onMove = (e: PointerEvent) => {
       const scene = sceneRef.current;
       const sticky = stickyRef.current;
@@ -1743,8 +2060,23 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       const hit = pickAt(e);
       const state = store.get();
       if (state.cartView) {
-        // The cart: a book in the pile points at its line (and opens its page on a click).
-        if (hit !== state.cartHover && (hit >= 0 || !isUi(e.target))) store.set({ cartHover: hit });
+        // The cart: a book in the pile points at its line (and opens its page on a click), and what can be done to it
+        // shows by it (CartView) — kept while the pointer is on that. Asked about one, the pile holds still.
+        if (state.cartAsk >= 0) return;
+        const onCtrl = e.target instanceof Element && !!e.target.closest("[data-pile-ctrl]");
+        const moved = !onCtrl && (hit !== state.cartHover || hit !== state.cartPick) && (hit >= 0 || !isUi(e.target));
+        if (moved && hit < 0 && state.cartPick >= 0) {
+          if (!unpick) {
+            unpick = window.setTimeout(() => {
+              unpick = 0;
+              if (store.get().cartAsk < 0) store.set({ cartHover: -1, cartPick: -1 });
+            }, 260);
+          }
+        } else {
+          window.clearTimeout(unpick);
+          unpick = 0;
+          if (moved) store.set({ cartHover: hit, cartPick: hit });
+        }
         const card = cartCardRef.current;
         if (card) card.dataset.cursor = hit >= 0 ? "pointer" : "";
         document.documentElement.style.cursor = hit >= 0 ? "pointer" : "";
@@ -1905,7 +2237,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           // The previous / next book along the shelf.
           e.preventDefault();
-          const next = shelf.order[(shelf.slotOf[st.current] ?? 0) + (e.key === "ArrowRight" ? 1 : -1)];
+          const { order, slotOf } = flow.current;
+          const next = order[(slotOf[st.current] ?? 0) + (e.key === "ArrowRight" ? 1 : -1)];
           if (next !== undefined) ops.current.jump(next);
         }
         return;
@@ -1946,6 +2279,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     window.addEventListener("blur", onLeave);
     document.documentElement.addEventListener("pointerleave", onLeave);
     return () => {
+      window.clearTimeout(unpick);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp);
@@ -1975,7 +2309,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       {/* Sticky layer: title strip + WebGL canvas. Purely visual, so it ignores the pointer. */}
       <div ref={stickyRef} className="stage-sticky pointer-events-none sticky top-0 z-10 h-svh overflow-hidden">
         {/* The coral behind the shelf (under the canvas, over the page). */}
-        <StageReef />
+        <StageReef motifs={reefMotifs} />
         <div
           ref={stripRef}
           className="stage-strip absolute inset-x-0 top-0 bg-surface"
@@ -2063,7 +2397,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       </div>
 
       {/* The cart page: its column, and the card the stage's canvas stacks the books on. */}
-      <CartView books={books} backdrop={featured[0]?.backdrop ?? null} cardRef={cartCardRef} />
+      <CartView books={books} cardRef={cartCardRef} pileRef={pileCtrlRef} />
 
       {/* Đọc thử: the reader's controls (at the foot of the open book), and "+ Mở sách +" by the pointer on a detail page's book. */}
       <ReaderBar books={books} barRef={readerBarRef} endRef={readerEndRef} />
@@ -2077,6 +2411,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         <div hidden={detail}>
         {featured.map((f, j) => {
           const book = books[f.index];
+          // Each panel is its shelf's section of the tour.
+          const onShelf = shelfBySlug(f.shelf);
           return (
             <figure
               key={book.id}
@@ -2100,9 +2436,17 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
                 style={{ filter: "saturate(0.86) contrast(0.92) brightness(1.04)" }}
               />
               <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_45%,transparent_40%,rgb(0_0_0/0.22))]" />
-              <figcaption className="t-label absolute bottom-3 left-3 text-[11px] text-white/85 md:bottom-4 md:left-4">
+              {/* Top left, as a book page's caption is (the bottom bar runs along the bottom edge). */}
+              <figcaption className="art-label t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4">
                 [ {copy.backdropCaption} · {book.title} ]
               </figcaption>
+              {/* The shelf the book is from, with its creature: to the shelf's page. */}
+              {onShelf && (
+                <PageLink href={shelfPath(onShelf.slug)} className="tour-shelf art-label t-label">
+                  <MotifMark motif={onShelf.motif} />
+                  {upper(onShelf.title)}
+                </PageLink>
+              )}
             </figure>
           );
         })}
@@ -2110,7 +2454,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         </div>
         {streamOn && (
           <div ref={streamRef} hidden={!detail}>
-            <DetailStream books={books} order={shelf.order} backdrops={data.backdrops} refs={detailRefs} only={fullStream ? null : firstBook} lead={firstBook} />
+            <DetailStream books={books} order={stream.order} backdrops={data.backdrops} refs={detailRefs} only={fullStream ? null : firstBook} lead={firstBook} />
           </div>
         )}
       </div>

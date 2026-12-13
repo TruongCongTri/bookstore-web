@@ -29,3 +29,9 @@ export function withQty(cart: readonly number[], id: number, qty: number): numbe
 
 /** Most copies of one book a cart line takes (the quantity menu's range). */
 export const MAX_QTY = 10;
+
+/** The cart with `n` more copies of book `id` (its line held to MAX_QTY); a new book's line goes last. */
+export function addCopies(cart: readonly number[], id: number, n: number): number[] {
+  const had = cartLines(cart).find((l) => l.id === id)?.qty ?? 0;
+  return withQty(cart, id, Math.min(MAX_QTY, had + Math.max(1, n)));
+}

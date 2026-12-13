@@ -3,8 +3,10 @@ import { BOOK_DESIGNS, checkDesign } from "./designs";
 import { pickHighlights } from "./highlights";
 import { ENGLISH_TITLES } from "./englishTitles";
 import { BOOK_LINKS } from "./links";
-import { htmlToText, isSingleBook, normalizePost, normalizeProduct, slugify, type RawPost, type RawProduct } from "./normalize";
-import type { Book, BookLink, FeaturedEntry, HomeData, Post, RemoteImage } from "./types";
+import { shelfOf } from "./shelves";
+import { htmlToText, isSingleBook, normalizeProduct, slugify, type RawPost, type RawProduct } from "./normalize";
+import { categoriesOf, normalizeBlogPost, NOT_BLOG } from "./postBody";
+import type { BlogPost, Book, BookLink, FeaturedEntry, HomeData, Post, RemoteImage } from "./types";
 
 const ORIGIN = "https://sanhobooks.com";
 
@@ -31,7 +33,10 @@ export async function getBooks(): Promise<Book[]> {
     ),
   );
   const raws = [first.data, ...rest].flat().filter(isSingleBook);
-  const books = raws.map(normalizeProduct).map(withDesign).map((b) => ({ ...b, englishTitle: ENGLISH_TITLES[b.id] ?? null }));
+  const books = raws
+    .map(normalizeProduct)
+    .map(withDesign)
+    .map((b) => ({ ...b, englishTitle: ENGLISH_TITLES[b.id] ?? null, shelf: shelfOf(b) }));
   uniqueSlugs(books, raws);
   // Articles are a nice-to-have: without them the books still have their curated links.
   const articles = await getArticles().catch(() => [] as Article[]);
@@ -140,16 +145,31 @@ function withDesign(book: Book): Book {
   };
 }
 
-/** Latest blog posts ("Điểm sách" reviews and news). */
-export async function getPosts(): Promise<Post[]> {
+/**
+ * The San Hô blog, newest first: its reviews ("Điểm sách"), news and events,
+ * each whole (its body as blocks: lib/sanho/postBody.ts) — not the shop's
+ * policies or its job posts, which are posts there too.
+ */
+export async function getBlog(): Promise<BlogPost[]> {
   "use cache";
   cacheLife("hours");
   cacheTag("sanho-posts");
 
-  const { data } = await getJson<RawPost[]>(
-    "/wp-json/wp/v2/posts?per_page=6&_embed=wp:featuredmedia,wp:term&_fields=id,date,link,title,excerpt,_links,_embedded",
+  const query = "per_page=100&orderby=date&order=desc&_embed=wp:featuredmedia,wp:term&_fields=id,date,modified,slug,link,title,excerpt,content,_links,_embedded";
+  const first = await getJson<RawPost[]>(`/wp-json/wp/v2/posts?${query}&page=1`);
+  const rest = await Promise.all(
+    Array.from({ length: Math.min(first.totalPages, 5) - 1 }, (_, i) => getJson<RawPost[]>(`/wp-json/wp/v2/posts?${query}&page=${i + 2}`).then((r) => r.data)),
   );
-  return data.map(normalizePost);
+  return [first.data, ...rest]
+    .flat()
+    .filter((p) => !categoriesOf(p).some((c) => NOT_BLOG.has(c)))
+    .map(normalizeBlogPost);
+}
+
+/** Latest blog posts ("Điểm sách" reviews and news), without their bodies: the home page's reel. */
+export async function getPosts(): Promise<Post[]> {
+  const blog = await getBlog();
+  return blog.slice(0, 6).map(({ id, slug, title, excerpt, date, link, category, image }) => ({ id, slug, title, excerpt, date, link, category, image }));
 }
 
 /** The featured book's backdrop: the design's pick, else the first landscape gallery image. */
@@ -163,9 +183,9 @@ function pickBackdrop(book: Book, coverFallback = true): RemoteImage | null {
 }
 
 /**
- * Data for the home page. The featured books — the three highlighted in
- * `highlights.ts`, a work of fiction, of non-fiction and a children's book —
- * come first on the shelf so the scroll tour can hand off to it seamlessly.
+ * Data for the home page. The featured books — those highlighted in
+ * `highlights.ts`, one for each shelf's section of the tour — come first on
+ * the shelf so the scroll tour can hand off to it seamlessly.
  */
 export async function getHomeData(): Promise<HomeData> {
   // Posts are a nice-to-have; a failure there shouldn't take the page down
@@ -178,10 +198,10 @@ export async function getHomeData(): Promise<HomeData> {
     }
   }
 
-  const featuredBooks = pickHighlights(all);
-  const featuredIds = new Set(featuredBooks.map((b) => b.id));
-  const books = [...featuredBooks, ...all.filter((b) => !featuredIds.has(b.id))];
-  const featured: FeaturedEntry[] = featuredBooks.map((b, index) => ({ index, backdrop: pickBackdrop(b) }));
+  const highlights = pickHighlights(all);
+  const featuredIds = new Set(highlights.map((h) => h.book.id));
+  const books = [...highlights.map((h) => h.book), ...all.filter((b) => !featuredIds.has(b.id))];
+  const featured: FeaturedEntry[] = highlights.map((h, index) => ({ index, shelf: h.shelf, backdrop: pickBackdrop(h.book) }));
   // Detail pages: the same artwork for featured books, a gallery photo for the rest (none = a plain panel).
   const backdrops = books.map((b, i) => (i < featured.length ? featured[i].backdrop : pickBackdrop(b, false)));
 

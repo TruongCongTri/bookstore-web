@@ -16,6 +16,8 @@ export interface MotifShape {
   dots: { x: number; y: number; r: number; at: number }[];
   /** Stroke width (unit space). */
   width: number;
+  /** Named points on the drawing, for captions pointing at its parts (the nautilus's chambers, the octopus's arms). */
+  anchors?: Record<string, { x: number; y: number }>;
 }
 
 type P = [number, number];
@@ -77,9 +79,9 @@ function coral(): MotifShape {
 
 /**
  * Văn học — the pearl in its shell: a scallop opened like a fan over its
- * lower valve, and in front the pearl, drawn as its layers of nacre round a
- * grain of sand. It grows shell first, then the pearl from the grain out,
- * layer by layer.
+ * lower valve, and in front the pearl with the light on it. It grows shell
+ * first, then the pearl, then its shine (its layers of nacre are the
+ * shelf's page's to show: a pearl drawn as rings reads as an eye).
  */
 function pearl(): MotifShape {
   const hinge: P = [0, 0.14];
@@ -102,11 +104,10 @@ function pearl(): MotifShape {
   const r = polar(0.86, 342, hinge);
   strokes.push({ d: line(cubic(l, [l[0] + 0.06, 0.8], [r[0] - 0.06, 0.8], r)), at: 0 });
   for (const run of outside(quad(l, [0, l[1] + 0.22], r, 40), c, R + 0.075)) strokes.push({ d: line(run), at: 0.1 });
-  // The pearl, and inside it its nacre: layer on layer round the grain of sand (open arcs, innermost first).
-  strokes.push({ d: line(arc(c, 0.1, 40, 250, 20)), at: 1.05 });
-  strokes.push({ d: line(arc(c, 0.185, 200, 230, 24)), at: 1.25 });
-  strokes.push({ d: line(arc(c, R, -90, 359.9, 48)), at: 1.45 });
-  return { strokes, dots: [{ x: c[0], y: c[1], r: 0.032, at: 0.95 }], width: MARK_WIDTH };
+  // The pearl, and the light on it: a crescent of shine up on its left, and a glint.
+  strokes.push({ d: line(arc(c, R, -90, 359.9, 48)), at: 1.0 });
+  strokes.push({ d: line(arc(c, 0.175, 192, 66, 16)), at: 1.45 });
+  return { strokes, dots: [{ ...xy(polar(0.175, 285, c)), r: 0.03, at: 1.75 }], width: MARK_WIDTH };
 }
 
 /**
@@ -122,7 +123,7 @@ function starfish(): MotifShape {
     { a: 127, r: 0.93 },
     { a: 198, r: 0.96 },
   ];
-  const valley = 0.4;
+  const valley = 0.33;
   const pts: P[] = [];
   const N = 220;
   for (let i = 0; i <= N; i++) {
@@ -138,15 +139,15 @@ function starfish(): MotifShape {
       }
     }
     const k = Math.min(1, off / 36);
-    // Rounded tips, soft valleys.
-    const g = Math.pow(Math.cos((k * Math.PI) / 2), 1.25);
+    // Arms tapering to rounded tips, soft valleys.
+    const g = Math.pow(Math.cos((k * Math.PI) / 2), 2.1);
     pts.push(polar(valley + (best.r - valley) * g, a, c));
   }
   const strokes = [{ d: line(pts), at: 0 }];
   const dots: MotifShape["dots"] = [{ x: c[0], y: c[1], r: 0.05, at: 1.1 }];
   tips.forEach((t, i) => {
-    dots.push({ ...xy(polar(t.r * 0.42, t.a, c)), r: 0.04, at: 1.2 + i * 0.08 });
-    dots.push({ ...xy(polar(t.r * 0.66, t.a, c)), r: 0.032, at: 1.28 + i * 0.08 });
+    dots.push({ ...xy(polar(t.r * 0.4, t.a, c)), r: 0.04, at: 1.2 + i * 0.08 });
+    dots.push({ ...xy(polar(t.r * 0.62, t.a, c)), r: 0.03, at: 1.28 + i * 0.08 });
   });
   return { strokes, dots, width: MARK_WIDTH };
 }
@@ -212,6 +213,7 @@ function nautilus(): MotifShape {
   strokes.push({ d: line([at(t1), at(t1 - 2 * Math.PI)]), at: 1.0 });
   // Septa: walls from the outer whorl to the one inside, bowed back; the living chamber at the mouth left open.
   const dots: MotifShape["dots"] = [];
+  const anchors: NonNullable<MotifShape["anchors"]> = {};
   const first = t1 - 2 * Math.PI * 1.45;
   const last = t1 - (95 * Math.PI) / 180;
   const n = 11;
@@ -226,8 +228,14 @@ function nautilus(): MotifShape {
     // The siphuncle: the thread through every wall.
     const s = quad(o, q, i, 16)[10];
     dots.push({ x: s[0], y: s[1], r: 0.024, at: 1.3 + j * 0.09 });
+    if (j === n - 2) anchors.septum = xy(m);
+    if (j === n - 5) anchors.siphuncle = xy(s);
   }
-  return { strokes, dots, width: MARK_WIDTH };
+  // The living chamber, between the last wall and the mouth; the first chamber, where the spiral begins.
+  const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  anchors.chamber = xy(mid(at(t1 - 0.75), at(t1 - 0.75 - 2 * Math.PI)));
+  anchors.first = xy([-cx * k, -cy * k]);
+  return { strokes, dots, width: MARK_WIDTH, anchors };
 }
 
 /**
@@ -236,6 +244,7 @@ function nautilus(): MotifShape {
  */
 function octopus(): MotifShape {
   const strokes: MotifShape["strokes"] = [];
+  const anchors: NonNullable<MotifShape["anchors"]> = {};
   // The head: a dome open at the bottom.
   strokes.push({ d: "M-0.36 0.08C-0.46 -0.36 -0.3 -0.86 0 -0.88C0.3 -0.86 0.46 -0.36 0.36 0.08", at: 0 });
   // Arms: start along the head's foot, set off at a heading, curl one way or the other, tighter and tighter.
@@ -264,12 +273,13 @@ function octopus(): MotifShape {
       pts.push([x, y]);
     }
     strokes.push({ d: line(pts), at: 0.35 + Math.abs(i - 3.5) * 0.08 });
+    anchors[`arm${i}`] = xy(pts[pts.length - 1]);
   });
   const dots: MotifShape["dots"] = [
     { x: -0.15, y: -0.22, r: 0.06, at: 1.2 },
     { x: 0.15, y: -0.22, r: 0.06, at: 1.25 },
   ];
-  return { strokes, dots, width: MARK_WIDTH };
+  return { strokes, dots, width: MARK_WIDTH, anchors };
 }
 
 /**
@@ -307,14 +317,27 @@ function seahorse(): MotifShape {
   return { strokes, dots: [{ x: 0.06, y: -0.68, r: 0.045, at: 1.3 }], width: MARK_WIDTH };
 }
 
+/**
+ * Numbers rounded so the server's markup and the browser's agree to the last
+ * digit (sine, cosine and logarithms aren't bit-identical across JavaScript
+ * engines, and the dots' positions are written out as numbers).
+ */
+const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
+const tidy = (shape: MotifShape): MotifShape => ({
+  ...shape,
+  dots: shape.dots.map((d) => ({ x: r4(d.x), y: r4(d.y), r: r4(d.r), at: r4(d.at) })),
+  strokes: shape.strokes.map((st) => ({ d: st.d, at: r4(st.at) })),
+  ...(shape.anchors ? { anchors: Object.fromEntries(Object.entries(shape.anchors).map(([k, p]) => [k, { x: r4(p.x), y: r4(p.y) }])) } : {}),
+});
+
 export const MOTIFS: Record<MotifId, MotifShape> = {
-  coral: coral(),
-  pearl: pearl(),
-  starfish: starfish(),
-  twofish: twofish(),
-  nautilus: nautilus(),
-  octopus: octopus(),
-  seahorse: seahorse(),
+  coral: tidy(coral()),
+  pearl: tidy(pearl()),
+  starfish: tidy(starfish()),
+  twofish: tidy(twofish()),
+  nautilus: tidy(nautilus()),
+  octopus: tidy(octopus()),
+  seahorse: tidy(seahorse()),
 };
 
 export const MOTIF_IDS = Object.keys(MOTIFS) as MotifId[];

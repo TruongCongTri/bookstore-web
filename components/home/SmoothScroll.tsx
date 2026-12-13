@@ -43,15 +43,19 @@ export function useLenis(): Lenis | null {
 /**
  * Lenis smooth scrolling, driven by GSAP's ticker so ScrollTrigger and the
  * WebGL frame read the same scroll value on every tick.
+ *
+ * The home page places the page itself (`restore` off): it always opens on
+ * its intro, from the top (`fromTop`), and a book page positions itself on
+ * its book. Other pages (`restore`) leave the scroll position to the
+ * browser and the router.
  */
-export function SmoothScroll({ children, fromTop = true }: { children: ReactNode; fromTop?: boolean }) {
+export function SmoothScroll({ children, fromTop = true, restore = false }: { children: ReactNode; fromTop?: boolean; restore?: boolean }) {
   const [holder] = useState(createLenisHolder);
-  const [startAtTop] = useState(fromTop);
+  const [startAtTop] = useState(fromTop && !restore);
+  const [manual] = useState(!restore);
 
   useEffect(() => {
-    // The home page always opens on its intro, from the top (a book page
-    // positions itself on its book).
-    history.scrollRestoration = "manual";
+    if (manual) history.scrollRestoration = "manual";
     if (startAtTop) window.scrollTo(0, 0);
 
     const lenis = new Lenis({ autoRaf: false, lerp: 0.085, smoothWheel: true, anchors: true });
@@ -66,9 +70,9 @@ export function SmoothScroll({ children, fromTop = true }: { children: ReactNode
       gsap.ticker.remove(tick);
       lenis.destroy();
       holder.set(null);
-      history.scrollRestoration = "auto";
+      if (manual) history.scrollRestoration = "auto";
     };
-  }, [holder, startAtTop]);
+  }, [holder, startAtTop, manual]);
 
   return <LenisContext value={holder}>{children}</LenisContext>;
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import gsap from "gsap";
+import { afterTransition } from "@/lib/pageTransition";
 
 export interface MarqueeTitle {
   key: number;
@@ -261,11 +262,19 @@ export function TitleMarquee({
       if (state.current.dirty) layout();
     };
     gsap.ticker.add(tick);
-    measure();
     let alive = true;
-    document.fonts?.ready.then(() => alive && measure());
     const ro = new ResizeObserver(() => measure());
-    if (rootRef.current) ro.observe(rootRef.current);
+    const start = () => {
+      if (!alive) return;
+      measure();
+      document.fonts?.ready.then(() => alive && measure());
+      if (rootRef.current) ro.observe(rootRef.current);
+    };
+    // A strip below the fold (a shelf further down the page) waits out a page transition: measuring every title lays
+    // the page out again, which would hold the crossing up. One on the screen is measured at once.
+    const box = rootRef.current?.getBoundingClientRect();
+    if (!box || (box.bottom > 0 && box.top < window.innerHeight)) start();
+    else void afterTransition().then(start);
     const tween = state.current;
     return () => {
       alive = false;

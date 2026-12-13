@@ -37,6 +37,14 @@ export const BOOK_DESIGNS: Record<number, BookDesign> = {
     // Này Loài Người, Mất Sáp Màu Rồi Nhé!
     backdrop: "_ruot2.jpg", // swirling crayon spread
   },
+  5228: {
+    // Bảy Người Chồng Của Evelyn Hugo
+    backdrop: "/4.png", // the green endpapers
+  },
+  4985: {
+    // Lịch Sử Âm Nhạc Cho Trẻ Em
+    backdrop: "history-of-music4", // the blue spread of musicians playing
+  },
   5921: {
     // Khi Cơ Thể Nói Không. The cover is mostly white but the endpapers are
     // gold, so the colours can't be guessed from the cover. Sampled from the

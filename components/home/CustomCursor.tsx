@@ -44,8 +44,14 @@ export function CustomCursor() {
 
   useEffect(() => {
     const fine = window.matchMedia("(hover: hover) and (pointer: fine)");
+    // The nodes themselves, not the refs: React lets go of refs as a page is left (or hidden) a frame or so before
+    // this effect's cleanup stops the ticker.
     const el = rootRef.current;
-    if (!fine.matches || !el) return;
+    const dot = dotRef.current;
+    const ring = ringPosRef.current;
+    const stretcher = stretchRef.current;
+    const labelEl = labelRef.current;
+    if (!fine.matches || !el || !dot || !ring || !stretcher) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const html = document.documentElement;
     html.classList.add("has-cursor");
@@ -117,7 +123,7 @@ export function CustomCursor() {
         }
         if (label && label !== s.label) {
           s.label = label;
-          if (labelRef.current) labelRef.current.textContent = label;
+          if (labelEl) labelEl.textContent = label;
         }
         const tone = s.target?.closest('[data-tone="night"]') ? "night" : "";
         if (tone !== s.tone) {
@@ -137,13 +143,13 @@ export function CustomCursor() {
       s.vx += ((s.rx - px) / dt - s.vx) * blend;
       s.vy += ((s.ry - py) / dt - s.vy) * blend;
 
-      dotRef.current!.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`;
-      ringPosRef.current!.style.transform = `translate3d(${s.rx}px, ${s.ry}px, 0)`;
+      dot.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`;
+      ring.style.transform = `translate3d(${s.rx}px, ${s.ry}px, 0)`;
       // Stretch along the direction of travel, up to a third longer.
       const speed = Math.hypot(s.vx, s.vy);
       const stretch = reduced || s.mode === "grab" || s.mode === "grabbing" ? 0 : Math.min(0.32, speed / 4200);
       const angle = Math.atan2(s.vy, s.vx);
-      stretchRef.current!.style.transform =
+      stretcher.style.transform =
         stretch > 0.004
           ? `rotate(${angle}rad) scale(${1 + stretch}, ${1 - stretch * 0.6}) rotate(${-angle}rad)`
           : "";

@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { readCart, writeCart } from "@/lib/cartStorage";
+import { clearReturn, peekReturn } from "@/lib/returnTo";
 import type { HomeData } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
+import { scopeFromSearch, scopedStream } from "@/lib/shelfScope";
 import { BottomBar } from "./BottomBar";
 import { Catalog } from "./Catalog";
 import { CustomCursor } from "./CustomCursor";
@@ -17,7 +20,6 @@ import { Stage } from "./Stage";
 import { HomeContext, createHomeStore, createMotion, useHome, type HomeActions, type HomeStore, type Theme } from "./store";
 import { NO_FILTER, filterFromSearch, sameFilter } from "@/lib/catalogFilter";
 
-const CART_KEY = "sanho-cart";
 const isTheme = (t: string | null): t is Theme => t === "morning" || t === "color" || t === "night";
 
 /** `/cart`: the cart page (drawn over the home page). */
@@ -51,6 +53,33 @@ function useFilterFromUrl(store: HomeStore) {
   }, [store]);
 }
 
+/**
+ * A book page opened from a shelf (`?tu-sach=gioi`) reads on through that
+ * shelf only: the scope is read from the URL on arrival and whenever the
+ * page moves to another book's or back home (before the stage acts on the
+ * move, so its stream is already the shelf's). The browser's own query
+ * string is read, not useSearchParams, which would keep the home page from
+ * being rendered on the server.
+ */
+function useShelfScope(store: HomeStore, data: HomeData, pathname: string) {
+  useLayoutEffect(() => {
+    const st = store.get();
+    if (isCartPath(pathname)) return; // the cart: over whatever was showing, which keeps its scope
+    const book = bookFromPath(pathname, data);
+    const found = book === null ? null : scopeFromSearch(window.location.search);
+    const order = found && book !== null ? scopedStream(data.books, found.shelf, found.filter, book) : null;
+    if (!found || !order) {
+      if (st.scope) store.set({ scope: null });
+      // Home again: whatever shelf a book was opened from is left behind.
+      if (pathname === "/") clearReturn();
+      return;
+    }
+    const was = st.scope;
+    if (was && was.shelf === found.shelf.slug && sameFilter(was.filter, found.filter) && book !== null && was.order.includes(book)) return;
+    store.set({ scope: { shelf: found.shelf.slug, title: found.shelf.title, filter: found.filter, order } });
+  }, [pathname, data, store]);
+}
+
 export default function HomeExperience({ data, year, children }: { data: HomeData; year: number; children?: ReactNode }) {
   const pathname = usePathname();
   const [ctx] = useState(() => {
@@ -77,8 +106,12 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
         cartReady: false,
         cartView,
         cartHover: -1,
+        cartPick: -1,
+        cartAsk: -1,
         filter: NO_FILTER,
         reading: null,
+        scope: null,
+        cartFrom: null,
       }),
       motion: createMotion(),
       actions: { current: null as HomeActions | null },
@@ -86,17 +119,20 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
   });
 
   useFilterFromUrl(ctx.store);
+  useShelfScope(ctx.store, data, pathname);
+
+  // The cart opened from one of the shelves' pages: Esc goes back there.
+  useLayoutEffect(() => {
+    const { store } = ctx;
+    const mark = store.get().cartView ? peekReturn() : null;
+    if (mark && mark.shelf === null) store.set({ cartFrom: mark.title });
+  }, [ctx]);
 
   // Browser-only state: saved theme (already applied pre-paint) and cart.
   useEffect(() => {
     const { store } = ctx;
-    let cart: number[] = [];
-    try {
-      const saved = JSON.parse(localStorage.getItem(CART_KEY) ?? "[]");
-      if (Array.isArray(saved)) cart = saved.filter((id) => data.books.some((b) => b.id === id));
-    } catch {
-      /* ignore corrupt storage */
-    }
+    const ids = new Set(data.books.map((b) => b.id));
+    const cart = readCart().filter((id) => ids.has(id));
     const theme = document.documentElement.getAttribute("data-theme");
     store.set({ cart, cartReady: true, theme: isTheme(theme) ? theme : "morning" });
 
@@ -105,18 +141,14 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
       const next = store.get().cart;
       if (next === last) return;
       last = next;
-      try {
-        localStorage.setItem(CART_KEY, JSON.stringify(next));
-      } catch {
-        /* private mode */
-      }
+      writeCart(next);
     });
   }, [ctx, data.books]);
 
   return (
     <HomeContext value={ctx}>
       <SmoothScroll fromTop={!ctx.store.get().detail}>
-        <Nav books={data.books} />
+        <Nav books={data.books} featured={data.featured} />
         <main>
           <Stage data={data} pathname={pathname} />
           <HomeOnly>
@@ -128,12 +160,18 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
         <BottomBar books={data.books} />
         <LookInside books={data.books} />
         <div className="grain" aria-hidden />
-        <ScrollBar />
+        <HomeScrollBar />
         <CustomCursor />
         {children}
       </SmoothScroll>
     </HomeContext>
   );
+}
+
+/** The scrollbar, light over the dark reviews section. */
+function HomeScrollBar() {
+  const night = useHome((s) => s.section === "reviews");
+  return <ScrollBar tone={night ? "night" : undefined} />;
 }
 
 /** Sections that belong to the home page only (hidden, not unmounted, while a detail page shows). */

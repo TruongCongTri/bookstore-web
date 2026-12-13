@@ -1,12 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { PageLink } from "@/components/transitions/PageLink";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { cartLines, MAX_QTY, withQty } from "@/lib/cart";
 import { copy, footerLinks, SITE } from "@/lib/copy";
 import { formatPrice, upper } from "@/lib/format";
-import type { Book, RemoteImage } from "@/lib/sanho/types";
+import type { Book } from "@/lib/sanho/types";
+import { ConfirmRemove } from "./ConfirmRemove";
+import { CoralMark } from "./CoralMark";
 import { useHome, useHomeActions, useHomeStore } from "./store";
 import { QtyMenu } from "./QtyMenu";
 
@@ -23,34 +25,51 @@ function savedShip(): Ship {
   }
 }
 
+/** A whole book about to go out of the cart (asked first): which, and what was pressed (in the summary or the pile). */
+type Ask = { id: number; index: number; anchor: HTMLElement; from: "list" | "pile" };
+
 /**
- * The cart page (Stripe Press's cart): on the left a card with an
- * illustration, where the 3D scene stacks the chosen books one on another;
- * on the right the summary — each book with its quantity and a remove
- * button, the subtotal, delivery (San Hô's two flat rates) and the total.
- * Pointing at a line pulls that book out of the stack a little.
+ * The cart page: on the left a card, San Hô's endpaper with its coral, where
+ * the 3D scene stacks the chosen books one on another; on the right the
+ * summary — each book with its quantity and a remove button, the subtotal,
+ * delivery (San Hô's two flat rates) and the total. Pointing at a line pulls
+ * that book out of the stack a little; pointing at a book in the stack does
+ * too, and offers to take a copy out (−1) or the whole book. Taking out a
+ * whole book of more than one copy asks first.
  */
 export function CartView({
   books,
-  backdrop,
   cardRef,
+  pileRef,
 }: {
   books: Book[];
-  backdrop: RemoteImage | null;
   /** The card the stage stacks the books on (it reads the card's place every frame). */
   cardRef: RefObject<HTMLDivElement | null>;
+  /** What can be done to the book pointed at in the stack: the stage keeps it by that book's right end. */
+  pileRef: RefObject<HTMLDivElement | null>;
 }) {
   const store = useHomeStore();
   const actions = useHomeActions();
   const open = useHome((s) => s.cartView);
   const cart = useHome((s) => s.cart);
   const ready = useHome((s) => s.cartReady);
+  const pick = useHome((s) => s.cartPick);
   const [ship, setShip] = useState<Ship>(savedShip);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The page itself is always there (hidden), so it can fade in; what's on it comes with the first visit.
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
+  // Each time the cart opens, its coral is drawn afresh on the card (as the books drop onto it).
+  const [opens, setOpens] = useState(open ? 1 : 0);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setOpens((n) => n + 1);
+    // Leaving the cart, nothing is asked any more.
+    else if (ask) setAsk(null);
+  }
 
   // Focus moves onto the page as it opens, and back to the cart button as it closes.
   const viewRef = useRef<HTMLDivElement>(null);
@@ -80,6 +99,22 @@ export function CartView({
   const fee = copy.cartPage.shipping[ship].fee;
 
   const setQty = (id: number, qty: number) => store.set((s) => ({ cart: withQty(s.cart, id, qty) }));
+  // A whole book out of the cart: straight away if it's one copy, else asked first (it stands out of the stack meanwhile).
+  const removeLine = (l: (typeof lines)[number], anchor: HTMLElement, from: Ask["from"]) => {
+    if (l.qty <= 1) {
+      setQty(l.id, 0);
+      return;
+    }
+    store.set({ cartAsk: l.index });
+    setAsk({ id: l.id, index: l.index, anchor, from });
+  };
+  const closeAsk = useCallback(() => {
+    setAsk(null);
+    store.set({ cartAsk: -1 });
+  }, [store]);
+  const asked = ask ? lines.find((l) => l.id === ask.id) : undefined;
+  // The book pointed at in the stack (or asked about from there): what can be done to it, by it.
+  const picked = lines.find((l) => l.index === (ask?.from === "pile" ? ask.index : pick));
   const chooseShip = (next: Ship) => {
     setShip(next);
     try {
@@ -91,20 +126,14 @@ export function CartView({
 
   return (
     <div ref={viewRef} className="cart-view" data-open={open ? "" : undefined} aria-hidden={!open} inert={!open}>
-      {/* The stack's card: the books stand on it in 3D (drawn by the stage's canvas, above). */}
-      <div ref={cardRef} className="cart-card" aria-hidden>
-        {mounted && backdrop && (
-          <Image
-            src={backdrop.src}
-            alt=""
-            fill
-            sizes="60vw"
-            className="object-cover"
-            style={{ filter: "saturate(0.8) contrast(0.9) brightness(0.98)" }}
-          />
+      {/* The stack's card, San Hô's endpaper: the books lie on it in 3D (drawn by the stage's canvas, above). */}
+      <div ref={cardRef} className="cart-card endpaper" aria-hidden>
+        {mounted && (
+          <div className="cart-coral">
+            <CoralMark key={opens} grow="now" />
+          </div>
         )}
-        <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_45%,transparent_35%,rgb(0_0_0/0.28))]" />
-        <p className="t-label absolute left-3 top-3 text-[11px] text-white/85 md:left-4 md:top-4">
+        <p className="t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4">
           [ {copy.cartPage.stack} · {count} ]
         </p>
       </div>
@@ -134,7 +163,7 @@ export function CartView({
               <li
                 key={l.id}
                 className="cart-line"
-                onPointerEnter={(e) => e.pointerType === "mouse" && store.set({ cartHover: l.index })}
+                onPointerEnter={(e) => e.pointerType === "mouse" && store.set({ cartHover: l.index, cartPick: -1 })}
                 onPointerLeave={() => store.get().cartHover === l.index && store.set({ cartHover: -1 })}
                 onFocus={() => store.set({ cartHover: l.index })}
                 onBlur={() => store.get().cartHover === l.index && store.set({ cartHover: -1 })}
@@ -159,7 +188,7 @@ export function CartView({
                     type="button"
                     className="cart-remove"
                     aria-label={`${copy.cartPage.remove}: ${l.book.title}`}
-                    onClick={() => setQty(l.id, 0)}
+                    onClick={(e) => removeLine(l, e.currentTarget, "list")}
                   >
                     ×
                   </button>
@@ -172,7 +201,7 @@ export function CartView({
             {footerLinks.map((l, i) => (
               <span key={l.href}>
                 {i > 0 && <span aria-hidden> | </span>}
-                <Link href={l.href}>{upper(l.label)}</Link>
+                <PageLink href={l.href}>{upper(l.label)}</PageLink>
               </span>
             ))}
           </footer>
@@ -223,6 +252,46 @@ export function CartView({
             </div>
           )}
         </section>
+      )}
+
+      {/* The book pointed at in the stack: a copy out, or the whole book (over the stage's canvas: in a portal). */}
+      {open &&
+        picked &&
+        createPortal(
+          <div ref={pileRef} className="pile-ctrl" data-ui data-pile-ctrl data-index={picked.index} style={{ visibility: "hidden" }}>
+            {picked.qty > 1 && (
+              <button
+                type="button"
+                className="pile-btn"
+                aria-label={`${copy.cartPage.takeOne}: ${picked.book.title}`}
+                onClick={() => setQty(picked.id, picked.qty - 1)}
+              >
+                −1
+              </button>
+            )}
+            <button
+              type="button"
+              className="pile-btn"
+              aria-label={`${copy.cartPage.remove}: ${picked.book.title}`}
+              onClick={(e) => removeLine(picked, e.currentTarget, "pile")}
+            >
+              × {upper(copy.cartPage.remove)}
+            </button>
+          </div>,
+          document.body,
+        )}
+      {ask && asked && (
+        <ConfirmRemove
+          anchor={ask.anchor}
+          title={asked.book.title}
+          qty={asked.qty}
+          fallback={headingRef}
+          onConfirm={() => {
+            setQty(asked.id, 0);
+            closeAsk();
+          }}
+          onClose={closeAsk}
+        />
       )}
     </div>
   );

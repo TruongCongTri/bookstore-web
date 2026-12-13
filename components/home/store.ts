@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { ShelfFilter } from "@/lib/catalogFilter";
+import type { ShelfSlug } from "@/lib/sanho/shelves";
 
 export type Phase = "featured" | "shelf";
 export type Section = "featured" | "shelf" | "detail" | "catalog" | "reviews" | "footer";
@@ -39,6 +40,10 @@ export interface HomeState {
   cartView: boolean;
   /** Book (index) whose line in the cart the pointer is on: its copies stand out of the 3D stack. −1 for none. */
   cartHover: number;
+  /** Book (index) pointed at in the 3D stack itself (not its line in the summary): what can be done to it shows by it. −1 for none. */
+  cartPick: number;
+  /** Book (index) whose copies are about to be taken out of the cart, all of them, asked first: it stands out of the stack meanwhile. −1 for none. */
+  cartAsk: number;
   /** "Tìm sách": the search, filters and sort the shelf shows (mirrors the home page's URL). */
   filter: ShelfFilter;
   /**
@@ -47,6 +52,15 @@ export interface HomeState {
    * whether the page is up close (zoomed in to read).
    */
   reading: { index: number; spread: number; max: number; where: "detail" | "home"; zoom: boolean; center?: boolean } | null;
+  /**
+   * A book page opened from a shelf (`?tu-sach=<shelf>`, lib/shelfScope.ts):
+   * it reads on through that shelf's books only — `order`, indices into
+   * books, top to bottom, as the shelf's row stood (as it was filtered) —
+   * and Esc goes back to the shelf ("[Esc] về Tủ sách Giới").
+   */
+  scope: { shelf: ShelfSlug; title: string; filter: ShelfFilter; order: number[] } | null;
+  /** The cart, opened from one of the shelves' pages: what that page is called (Esc goes back there). */
+  cartFrom: string | null;
 }
 
 /** Page-level moves the stage animates; registered by <Stage> once it has mounted. */

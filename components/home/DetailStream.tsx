@@ -1,10 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { PageLink } from "@/components/transitions/PageLink";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
+import type { MotifId } from "@/lib/motifs";
+import { motifOf, shelfBySlug, shelfPath, SHELVES_PATH } from "@/lib/sanho/shelves";
 import type { Book, RemoteImage } from "@/lib/sanho/types";
+import { MotifMark } from "@/components/marks/MotifMark";
 import { BookLinks, EditionRows, PhotoGallery } from "./DetailParts";
 import { useHomeActions } from "./store";
 
@@ -83,44 +87,12 @@ function Rule({ dashed = false }: { dashed?: boolean }) {
 
 /** One reveal step of the column (staggered fade when the page opens). */
 /**
- * How bright the artwork is behind `cap` (the panel's caption): the image is
- * drawn `object-fit: cover` in the panel, so the caption's box is mapped back
- * onto the picture, sampled small and averaged (the panel's vignette darkens
- * its corners a little). Light → the caption goes dark.
+ * The artwork panel's caption, on a frosted chip of the page's own colours
+ * (.art-label), so it reads over dark artwork and light. A book without
+ * artwork gets its creature instead, faint, behind the 3D book (as the coral
+ * is printed behind a San Hô book's pages, on its endpaper).
  */
-function backdropIsLight(img: HTMLImageElement, cap: HTMLElement): boolean | null {
-  const W = img.offsetWidth;
-  const H = img.offsetHeight;
-  const iw = img.naturalWidth;
-  const ih = img.naturalHeight;
-  if (!W || !H || !iw || !ih) return null;
-  const s = Math.max(W / iw, H / ih);
-  const ox = (W - iw * s) / 2;
-  const oy = (H - ih * s) / 2;
-  const sx = Math.max(0, (cap.offsetLeft - 6 - ox) / s);
-  const sy = Math.max(0, (cap.offsetTop - 6 - oy) / s);
-  const sw = Math.min(iw - sx, (cap.offsetWidth + 12) / s);
-  const sh = Math.min(ih - sy, (cap.offsetHeight + 12) / s);
-  if (sw <= 0 || sh <= 0) return null;
-  try {
-    const c = document.createElement("canvas");
-    c.width = 32;
-    c.height = 8;
-    const ctx = c.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, 32, 8);
-    const { data } = ctx.getImageData(0, 0, 32, 8);
-    let sum = 0;
-    for (let i = 0; i < data.length; i += 4) sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-    return (sum / (data.length / 4)) * 0.88 > 0.55;
-  } catch {
-    return null;
-  }
-}
-
-/** The artwork panel's caption: white on dark artwork, ink on light, whichever reads. */
-function PanelArt({ backdrop, label, lead = false }: { backdrop: RemoteImage | null; label: string; lead?: boolean }) {
-  const capRef = useRef<HTMLElement>(null);
-  const [light, setLight] = useState(false);
+function PanelArt({ backdrop, label, lead = false, motif }: { backdrop: RemoteImage | null; label: string; lead?: boolean; motif: MotifId }) {
   return (
     <>
       {backdrop ? (
@@ -134,23 +106,17 @@ function PanelArt({ backdrop, label, lead = false }: { backdrop: RemoteImage | n
           fetchPriority={lead ? "high" : "auto"}
           className="object-cover"
           style={{ filter: "saturate(0.86) contrast(0.92) brightness(1.04)" }}
-          onLoad={(e) => {
-            const cap = capRef.current;
-            const v = cap ? backdropIsLight(e.currentTarget, cap) : null;
-            if (v !== null) setLight(v);
-          }}
         />
       ) : (
-        <div className="absolute inset-0 bg-ink/[0.06]" />
+        <>
+          <div className="absolute inset-0 bg-ink/[0.06]" />
+          <div className="panel-motif" aria-hidden>
+            <MotifMark motif={motif} grow sway />
+          </div>
+        </>
       )}
       <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_45%,transparent_40%,rgb(0_0_0/0.22))]" />
-      <figcaption
-        ref={capRef}
-        className="panel-caption t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4"
-        data-tone={light || !backdrop ? "ink" : "white"}
-      >
-        {label}
-      </figcaption>
+      <figcaption className="art-label t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4">{label}</figcaption>
     </>
   );
 }
@@ -196,6 +162,8 @@ const DetailArticle = memo(function DetailArticle({
     [copy.detail.genre, book.genre],
   ];
   const materials = [copy.formats.hardcover, paperOnly(d.materials)].filter(Boolean) as string[];
+  const motif = motifOf(book);
+  const shelf = book.shelf ? shelfBySlug(book.shelf) : undefined;
   let step = 0;
 
   return (
@@ -217,7 +185,7 @@ const DetailArticle = memo(function DetailArticle({
               data-detail-panel={index}
               className="detail-panel relative mx-2 overflow-hidden rounded-[10px] md:ml-4 md:mr-0"
             >
-              <PanelArt backdrop={backdrop} label={`[ ${slot + 1}/${count} · ${book.title} ]`} lead={lead} />
+              <PanelArt backdrop={backdrop} label={`[ ${slot + 1}/${count} · ${book.title} ]`} lead={lead} motif={motif} />
             </figure>
           </div>
         </div>
@@ -243,6 +211,13 @@ const DetailArticle = memo(function DetailArticle({
                 {copy.detail.translator}: {upper(book.translator)}
               </p>
             )}
+          </Item>
+          <Item i={step++} className="mt-5">
+            {/* Its shelf, with the shelf's creature (the coral and every shelf, for a book on none). */}
+            <PageLink href={shelf ? shelfPath(shelf.slug) : SHELVES_PATH} className="shelf-chip">
+              <MotifMark motif={motif} />
+              {shelf ? shelf.title : copy.detail.allShelves}
+            </PageLink>
           </Item>
 
           <Item i={step++} className="mt-14" intro>
@@ -299,8 +274,11 @@ const DetailArticle = memo(function DetailArticle({
         </div>
       </div>
 
-      {/* Full width: quotations, then the colophon. */}
+      {/* Full width: quotations, then the colophon, with the book's creature running off the corner as on an endpaper. */}
       <div className="detail-wide px-2 md:px-4">
+        <div className="detail-motif" aria-hidden>
+          <MotifMark motif={motif} grow />
+        </div>
         {d.quotes.length > 0 && (
           <section className="pt-24 min-[900px]:pt-32">
             <Rule />
