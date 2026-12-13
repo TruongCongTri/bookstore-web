@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { PageLink } from "@/components/transitions/PageLink";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import type { BookScene, CarriedBook, DetailItem, ReadRect, SceneBook, SceneCart, SceneReaderEvent } from "@/components/three/BookScene";
@@ -10,7 +10,7 @@ import type { ReaderBook } from "@/components/three/readerPages";
 import { dropCarry, peekCarry, type BookCarry } from "@/lib/bookCarry";
 import { paperMotion, playClosing, playCoverDown, playFlap, playOpen, playPeel, playShut, warmPaper } from "@/lib/bookSound";
 import { savedSpread, saveSpread } from "@/lib/readingProgress";
-import { dominantColor, loadImage, trimCover } from "@/components/three/imageTools";
+import { coverColour, freePicture, loadImage, scanCover, sized, type Picture } from "@/components/three/imageTools";
 import { cartLines } from "@/lib/cart";
 import { flyToCart } from "@/lib/cartFlight";
 import { markReturn, peekReturn, clearReturn, returnToBook } from "@/lib/returnTo";
@@ -54,6 +54,28 @@ const SHELF_KEY = "sanho-shelf";
  */
 const CARRY_SHARP_MS = 700;
 const CARRY_WAIT_MS = 4000;
+
+/** Lenis's running scroll (not in its typings): moved along with the page when something above the reader changes height. */
+type LenisLike = NonNullable<ReturnType<typeof useLenis>>;
+type LenisRun = { animate?: { isRunning: boolean; from: number; to: number; value: number } };
+
+/**
+ * Scroll by `dy` without the reader seeing anything move (the content above them grew or shrank by `dy`): a glide
+ * or wheel scroll under way carries on from the shifted place instead of being cut short.
+ */
+function shiftScroll(l: LenisLike | null, dy: number) {
+  if (!l) return window.scrollBy(0, dy);
+  l.resize();
+  const run = (l as unknown as LenisRun).animate;
+  if (run?.isRunning) {
+    run.from += dy;
+    run.to += dy;
+    run.value += dy;
+    l.animatedScroll += dy;
+    l.targetScroll += dy;
+    window.scrollTo(0, l.animatedScroll);
+  } else l.scrollTo(l.scroll + dy, { immediate: true, force: true });
+}
 
 /** Elements whose clicks belong to the DOM, not the 3D shelf. */
 const isUi = (target: EventTarget | null) =>
@@ -166,6 +188,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   // book's text per URL); the full stream mounts in the browser right after.
   const [fullStream, setFullStream] = useState(() => !store.get().detail);
   const [firstBook] = useState(() => store.get().current);
+  // A book opened before the stream was mounted: its page alone at first, the rest once it has opened (rendering
+  // 62 pages inside the click froze a slow phone for seconds).
+  const [streamOnly, setStreamOnly] = useState<number | null>(null);
+  const expandAfterOpening = useRef(false);
+  const onlyBook = fullStream ? null : (streamOnly ?? firstBook);
   const [detailRefs] = useState(createDetailRefs);
   const streamRef = useRef<HTMLDivElement>(null);
   // A book carried in from a shelf's page opens as from the home page's shelf (see "carried in" below).
@@ -196,6 +223,13 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   });
   /** Book pages: the page colours are being blended by scroll (the palette effect leaves them alone meanwhile). */
   const paletteScrub = useRef(false);
+  /**
+   * Book pages: straight to these colours (a blend by scroll), the ground to `surface`; `key`, settled on that book's
+   * (see the palette effect).
+   */
+  const pageColours = useRef<(pal: Record<string, string>, surface: string, key?: string) => void>(() => undefined);
+  /** The scrolling content (the tour, or the book pages): the page's colours on a book's page are worn around it. */
+  const contentRef = useRef<HTMLDivElement>(null);
   const cartCardRef = useRef<HTMLDivElement>(null);
   const pileCtrlRef = useRef<HTMLDivElement>(null);
   const cartSt = useRef<CartState>({
@@ -265,8 +299,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const lenisRef = useRef(lenis);
   const geo = useRef<Geometry | null>(null);
   const reduced = useRef(false);
-  /** The book being read on a detail page, and where its page's top was on screen (as of the last frame). */
-  const anchor = useRef<{ i: number; top: number } | null>(null);
+  /** The book being read on a detail page, and where its page's top was on screen (as of frame `frame`). */
+  const anchor = useRef<{ i: number; top: number; frame: number } | null>(null);
   const autoplay = useRef<{ cancelled: boolean; running: boolean; call: gsap.core.Tween | null }>({
     cancelled: false,
     running: false,
@@ -279,6 +313,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const pills = useRef({ visible: false, sel: -1 });
   /** Each book's own colour (sampled from its cover by the scene) for the "Màu sách" theme. */
   const palettes = useRef(new Map<number, { r: number; g: number; b: number }>());
+  /** Bumped with every colour set in `palettes` (the sheets on a book's page are repainted when it changes). */
+  const paletteRev = useRef(0);
   const applyPalette = useRef<() => void>(() => undefined);
 
   const showPills = useCallback((on: boolean) => {
@@ -485,6 +521,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       const panel0 = panelRefs.current[0];
       const quick = reduced.current;
       revealMarquee();
+      // The books' textures still to come wait for the first book's arrival (see BookScene.turn).
+      sceneRef.current?.hold(quick ? 0 : 2000);
       intro = gsap.timeline();
       // The first book arrives as if scrolled in from one section below,
       // tumbling upright on the way (the scene turns it from the scroll offset).
@@ -548,6 +586,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           theme: store.get().theme,
           onPalette: (index, color) => {
             palettes.current.set(index, color);
+            paletteRev.current++;
             if (index === store.get().current || store.get().detail) applyPalette.current();
           },
           onReader: (e) => readerEvent.current(e),
@@ -605,6 +644,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         gsap.set(motion, { intro: 0 });
         autoplay.current.cancelled = true;
         if (panelRefs.current[0]) gsap.set(panelRefs.current[0], { autoAlpha: 1 });
+        scene.hold(reduced.current ? 0 : 1800);
         gsap.to(det.current, { enter: 0, duration: reduced.current ? 0.01 : 1.8, ease: "power2.out" });
       } else runIntro();
     })();
@@ -631,14 +671,22 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   }, [theme]);
 
   // "Màu sách" — and every detail page, as on Stripe Press — dresses the page
-  // in the colours of the book it is about. The palette is written inline on
-  // <html>, over the [data-theme] defaults, and the registered custom
-  // properties ease from one book to the next. On a detail page each book's
-  // sheet in the stream also carries its own colour, so the next book slides
-  // up in its colour before the page follows. The dark theme keeps detail
-  // pages dark, in the book's hue.
+  // in the colours of the book it is about. On the home page the palette is
+  // written inline on <html>, over the [data-theme] defaults, and the
+  // registered custom properties ease from one book to the next. The dark
+  // theme keeps detail pages dark, in the book's hue.
+  //
+  // A book's page is dressed differently: each book's sheet in the stream
+  // wears its own book's colours, and the page's (blended from one book to
+  // the next as the reader scrolls, or eased over 0.9s as the page opens,
+  // closes or changes book) are worn by everything around the stream: the
+  // bars, the stage, the grain, the foot, and the page's ground. <html> keeps
+  // its own. In Chrome a change to an inherited custom property there
+  // restyles every element under it, even under one that sets its own: every
+  // sheet on the screen (~200 elements each) on every frame of a blend.
   useEffect(() => {
-    const root = document.documentElement.style;
+    const html = document.documentElement;
+    const root = html.style;
     let shown = "";
     let painted = "";
     const clear = () => {
@@ -646,34 +694,187 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       shown = "";
       PALETTE_KEYS.forEach((k) => root.removeProperty(k));
     };
-    const paintArticles = (dark: boolean) => {
-      const key = `${dark}|${palettes.current.size}|${detailRefs.articles.size}`;
+    const sheet = new WeakMap<HTMLElement, string>();
+    // A sheet whose book's colours aren't known yet wears the page's book's meanwhile (as it did when the sheets took
+    // the page's colours). Written only when a sheet's colours change.
+    const paintArticles = (dark: boolean, current: number) => {
+      const key = `${dark}|${paletteRev.current}|${detailRefs.articles.size}|${current}`;
       if (key === painted) return;
       painted = key;
+      const stand = palettes.current.get(current);
       for (const [i, el] of detailRefs.articles) {
-        const color = palettes.current.get(i);
-        if (color) el.style.setProperty("--article-bg", bookPalette(color, { dark })["--surface"]);
+        const color = palettes.current.get(i) ?? stand;
+        if (!color) continue;
+        const mine = `${color.r},${color.g},${color.b},${dark}`;
+        if (sheet.get(el) === mine) continue;
+        sheet.set(el, mine);
+        const pal = bookPalette(color, { dark });
+        for (const [k, v] of Object.entries(pal)) el.style.setProperty(k, v);
+        el.style.setProperty("--article-bg", pal["--surface"]);
       }
     };
+
+    // The page's colours on a book's page: on each element beside the stream's way up to <html> (not the stream's
+    // own: its sheets wear their own colours). An element setting some of them itself (the foot, from the endpaper's)
+    // keeps those; `data-paint` gives the rest their ink (globals.css).
+    const page = {
+      on: false,
+      key: "",
+      shown: null as Record<string, string> | null,
+      targets: [] as HTMLElement[],
+      fade: null as null | { from: Record<string, string>; to: Record<string, string>; t0: number; dur: number; q: number; done?: () => void },
+    };
+    const own = new WeakMap<HTMLElement, string[]>();
+    const skipTags = new Set(["HEAD", "SCRIPT", "STYLE", "LINK", "META", "TEMPLATE", "NOSCRIPT"]);
+    const collect = () => {
+      const out: HTMLElement[] = [];
+      const take = (el: Element) => {
+        if (!(el instanceof HTMLElement) || skipTags.has(el.tagName) || el.hasAttribute("data-no-paint")) return;
+        // Holding something that needs none of the colours (data-no-paint): its other children instead.
+        if (el.querySelector(":scope > [data-no-paint]")) for (const c of el.children) take(c);
+        else out.push(el);
+      };
+      for (let el: HTMLElement | null = contentRef.current; el?.parentElement; el = el.parentElement) {
+        for (const sib of el.parentElement.children) if (sib !== el) take(sib);
+      }
+      return out;
+    };
+    // Steps for the colours around the page (each restyles the bars; fewer on a weaker device); the ground follows
+    // every frame (it restyles nothing else).
+    const steps = (scroll: boolean) => (html.dataset.perf === "low" ? (scroll ? 8 : 4) : scroll ? 32 : 12);
+    let ground = "";
+    const setGround = (surface: string) => {
+      if (surface === ground) return;
+      ground = surface;
+      html.style.backgroundColor = surface;
+      document.body.style.backgroundColor = surface;
+    };
+    let written = "";
+    const ownKeys = (t: HTMLElement) => {
+      let keys = own.get(t);
+      if (!keys) {
+        const mine = getComputedStyle(t);
+        const parent = getComputedStyle(t.parentElement ?? html);
+        keys = PALETTE_KEYS.filter((k) => !t.style.getPropertyValue(k) && mine.getPropertyValue(k) !== parent.getPropertyValue(k));
+        own.set(t, keys);
+      }
+      return keys;
+    };
+    const write = (pal: Record<string, string>) => {
+      page.shown = pal;
+      const key = PALETTE_KEYS.map((k) => pal[k]).join();
+      if (key === written) return;
+      written = key;
+      for (const t of page.targets) {
+        const keep = ownKeys(t);
+        for (const k of PALETTE_KEYS) if (!keep.includes(k)) t.style.setProperty(k, pal[k]);
+        if (!t.hasAttribute("data-paint")) t.setAttribute("data-paint", "");
+      }
+    };
+    const unpaint = () => {
+      for (const t of page.targets) {
+        for (const k of PALETTE_KEYS) t.style.removeProperty(k);
+        t.removeAttribute("data-paint");
+      }
+      html.style.removeProperty("background-color");
+      document.body.style.removeProperty("background-color");
+      page.targets = [];
+      page.shown = null;
+      written = ground = "";
+    };
+    // <html>'s own colours (inline in "Màu sách", else its theme's), as #rrggbb where they are colours.
+    const rootPalette = () => {
+      const cs = getComputedStyle(html);
+      const out: Record<string, string> = {};
+      for (const k of PALETTE_KEYS) {
+        const v = (root.getPropertyValue(k) || cs.getPropertyValue(k)).trim();
+        const m = v.match(/^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+        out[k] = m ? `#${[m[1], m[2], m[3]].map((c) => (+c).toString(16).padStart(2, "0")).join("")}` : v;
+      }
+      return out;
+    };
+    // Eased as <html>'s colours are (globals.css: 0.9s "ease", close to this curve).
+    const step = () => {
+      const f = page.fade;
+      if (!f) return;
+      const t = f.dur > 0 ? Math.min(1, (performance.now() - f.t0) / f.dur) : 1;
+      const e = 1 - (1 - t) * (1 - t);
+      setGround(mixPalettes({ s: f.from["--surface"] }, { s: f.to["--surface"] }, e).s);
+      const n = steps(false);
+      const q = t >= 1 ? 1 : Math.round(e * n) / n;
+      if (q !== f.q) {
+        f.q = q;
+        write(mixPalettes(f.from, f.to, q));
+      }
+      if (t >= 1) {
+        page.fade = null;
+        gsap.ticker.remove(step);
+        f.done?.();
+      }
+    };
+    const fadeTo = (to: Record<string, string>, dur: number, done?: () => void) => {
+      if (!page.fade) gsap.ticker.add(step);
+      page.fade = { from: page.shown ?? rootPalette(), to, t0: performance.now(), dur, q: -1, done };
+      step();
+    };
+    const stopFade = () => {
+      if (!page.fade) return;
+      page.fade = null;
+      gsap.ticker.remove(step);
+    };
+    pageColours.current = (pal, surface, key) => {
+      stopFade();
+      if (!page.on) {
+        page.on = true;
+        page.targets = collect();
+      }
+      page.key = key ?? "";
+      write(pal);
+      setGround(surface);
+    };
+
     const apply = () => {
       const s = store.get();
       const dark = s.detail && s.theme === "night";
-      if (s.detail) paintArticles(dark);
-      if (s.detail && paletteScrub.current) return;
-      if (s.theme !== "color" && !s.detail) return clear();
-      const color = palettes.current.get(s.current);
-      if (!color) return;
-      const key = `${color.r},${color.g},${color.b},${dark}`;
-      if (key === shown) return;
-      shown = key;
-      for (const [k, v] of Object.entries(bookPalette(color, { dark }))) root.setProperty(k, v);
+      if (s.detail) {
+        paintArticles(dark, s.current);
+        if (paletteScrub.current) return;
+        const color = palettes.current.get(s.current);
+        if (!color) return;
+        const key = `${color.r},${color.g},${color.b},${dark}`;
+        if (page.on && key === page.key) return;
+        page.on = true;
+        page.key = key;
+        page.targets = collect();
+        // Carried in from a shelf's page: sooner and quicker, while that shelf is still held up (before it flies).
+        fadeTo(bookPalette(color, { dark }), reduced.current ? 0 : det.current.carry ? 350 : 900);
+        return;
+      }
+      if (s.theme !== "color") clear();
+      else {
+        const color = palettes.current.get(s.current);
+        const key = color ? `${color.r},${color.g},${color.b},false` : shown;
+        if (color && key !== shown) {
+          shown = key;
+          for (const [k, v] of Object.entries(bookPalette(color))) root.setProperty(k, v);
+        }
+      }
+      // Off a book's page: back to <html>'s colours, then they are its own again.
+      if (page.on) {
+        page.on = false;
+        page.key = "";
+        fadeTo(rootPalette(), reduced.current ? 0 : 900, unpaint);
+      }
     };
     applyPalette.current = apply;
     apply();
     const unsubscribe = store.subscribe(apply);
     return () => {
       unsubscribe();
+      stopFade();
+      unpaint();
       applyPalette.current = () => undefined;
+      pageColours.current = () => undefined;
       clear();
     };
   }, [store, detailRefs]);
@@ -712,23 +913,28 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
    * The opened book's artwork panel while the page opens (Stripe Press): from
    * the tour it narrows from full width to the artwork column, its right edge
    * sweeping left as the copy comes in beside it; from the shelf it opens
-   * out of a horizontal slit behind the book flying over.
+   * out of a horizontal slit behind the book flying over. Only writes: the
+   * frame loop measures first (`column`: the artwork column's width, `stage`:
+   * the stage's), so the page isn't laid out again in between. Returns the
+   * panel's new width when it changed.
    */
   const shapeOpening = useCallback(
-    (panel: HTMLElement, wide: boolean) => {
+    (panel: HTMLElement, wide: boolean, column: number, stage: number): number | null => {
       const D = det.current;
       const e = D.panelOpen;
       if (D.from === "tour") {
-        if (!wide) return;
-        const column = panel.parentElement?.getBoundingClientRect().width ?? 0;
+        if (!wide) return null;
         const margin = 16;
         const natural = column - margin;
-        const full = (stickyRef.current?.clientWidth ?? window.innerWidth) - margin * 2;
-        panel.style.width = `${(full + (natural - full) * e).toFixed(1)}px`;
+        const full = stage - margin * 2;
+        const w = +(full + (natural - full) * e).toFixed(1);
+        panel.style.width = `${w}px`;
+        return w;
       } else if (D.from === "shelf") {
         const c = ((1 - e) * 50).toFixed(2);
         panel.style.clipPath = `inset(${c}% 0% ${c}% 0% round 10px)`;
       }
+      return null;
     },
     [],
   );
@@ -750,10 +956,9 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     c.data.row.remove();
     if (canvasRef.current) canvasRef.current.style.visibility = "";
     dropCarry(c.data);
-    // The page's other books and pages, held back while it flew; and its colours ease as usual again.
+    // The page's other books and pages, held back while it flew.
     sceneRef.current?.hush(null);
     setStreamHeld(false);
-    document.documentElement.removeAttribute("data-palette-quick");
   }, []);
 
   /**
@@ -777,13 +982,21 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           D.phase = "detail";
           clearOpening();
           endCarry();
+          // Opened before the stream was there: the other books' pages now, a little at a time.
+          if (expandAfterOpening.current) {
+            expandAfterOpening.current = false;
+            startTransition(() => setFullStream(true));
+          }
         },
       });
       if (reduced.current) tl.set(D, { mix: 1, panelOpen: 1, enter: 0 });
       else if (D.from === "tour") tl.to(D, { mix: 1, panelOpen: 1, duration: 0.64, ease: "power1.inOut" }, 0.04);
       else if (D.from === "shelf") {
         tl.to(D, { mix: 1, duration: 0.95, ease: "power2.inOut" }, 0).to(D, { panelOpen: 1, duration: 0.55, ease: "power3.out" }, 0.12);
-      } else tl.to(D, { mix: 1, duration: 0.45, ease: "power1.out" }, 0).to(D, { enter: 0, duration: 1.5, ease: "power2.out" }, 0.05);
+      } else {
+        tl.to(D, { mix: 1, duration: 0.45, ease: "power1.out" }, 0).to(D, { enter: 0, duration: 1.5, ease: "power2.out" }, 0.05);
+        sceneRef.current?.hold(1550);
+      }
       D.tl = tl;
     },
     [clearOpening, detailRefs, endCarry],
@@ -838,12 +1051,10 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     c.since = performance.now();
     const i = store.get().current;
     // The page takes the book's colours meanwhile (the shelf's page had read them off its cover), sooner than usual and
-    // quicker (globals.css): easing them restyles the whole page every frame, which would hold up the book's flight.
-    const root = document.documentElement;
-    if (c.data.color) {
-      if (!palettes.current.has(i)) palettes.current.set(i, c.data.color);
-      root.setAttribute("data-palette-quick", "");
-      for (const [k, v] of Object.entries(bookPalette(c.data.color, { dark: store.get().theme === "night" }))) root.style.setProperty(k, v);
+    // quicker (see the palette effect).
+    if (c.data.color && !palettes.current.has(i)) {
+      palettes.current.set(i, c.data.color);
+      paletteRev.current++;
     }
     detailRefs.panels.get(i)?.style.setProperty("clip-path", "inset(50% 0% 50% 0% round 10px)");
     const col = detailRefs.cols.get(i);
@@ -855,7 +1066,6 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       full.remove();
       row.remove();
       canvas.style.visibility = "";
-      root.removeAttribute("data-palette-quick");
     };
   }, [detailRefs, store]);
 
@@ -949,31 +1159,24 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
       return { a: cur, b: cur, p: 0 };
     };
-    // The page's colours part way between two books', written straight (the CSS easing is off meanwhile).
-    let scrubbed = "";
+    let wanted = -1;
+    // The page's colours part way between two books', written straight (no easing behind the scroll).
     const scrubPalette = (a: number, b: number, p: number) => {
       const ca = palettes.current.get(a);
       const cb = palettes.current.get(b);
       if (!ca || !cb) return;
       const dark = store.get().theme === "night";
       const done = p >= 1 && a === b;
-      const pal = mixPalettes(bookPalette(ca, { dark }), bookPalette(cb, { dark }), p);
-      const key = Object.values(pal).join(",");
-      const root = document.documentElement;
-      if (!paletteScrub.current) {
-        paletteScrub.current = true;
-        root.setAttribute("data-palette-scrub", "");
-      }
-      if (key !== scrubbed) {
-        scrubbed = key;
-        for (const [k, v] of Object.entries(pal)) root.style.setProperty(k, v);
-      }
-      if (done) {
-        // Settled on one book: the palette effect takes over again (it will find the same colours).
-        paletteScrub.current = false;
-        scrubbed = "";
-        root.removeAttribute("data-palette-scrub");
-      }
+      const pa = bookPalette(ca, { dark });
+      const pb = bookPalette(cb, { dark });
+      // The bars' colours in 32 steps (each well under what the eye tells apart; 8 on a weaker device): every new
+      // blend restyles them, and a slow scroll would ask for one on every frame. The ground follows the scroll exactly.
+      const n = document.documentElement.dataset.perf === "low" ? 8 : 32;
+      const pal = mixPalettes(pa, pb, Math.round(p * n) / n);
+      const surface = mixPalettes({ s: pa["--surface"] }, { s: pb["--surface"] }, p).s;
+      paletteScrub.current = !done;
+      // Settled on one book: its colours, which the palette effect then finds there already.
+      pageColours.current(pal, surface, done ? `${cb.r},${cb.g},${cb.b},${dark}` : undefined);
     };
     const tick = (_time: number, deltaMs: number) => {
       const g = geo.current;
@@ -1051,21 +1254,33 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         const items: DetailItem[] = [];
         const { order: run, slotOf: runSlot } = flow.current;
         const at = runSlot[cur] ?? 0;
-        anchor.current = { i: cur, top: detailRefs.articles.get(cur)?.getBoundingClientRect().top ?? 0 };
+        anchor.current = { i: cur, top: detailRefs.articles.get(cur)?.getBoundingClientRect().top ?? 0, frame: gsap.ticker.frame };
+        // Everything measured first, then the opening panel reshaped: a read after that write would lay the page
+        // out again in the middle of the frame.
+        const seen: { i: number; panel: HTMLElement; r: DOMRect; rr: DOMRect; column: number }[] = [];
         for (let k = at - 1; k <= at + 1; k++) {
           const i = run[k];
           if (i === undefined) continue;
           const panel = detailRefs.panels.get(i);
           const row = detailRefs.rows.get(i);
           if (!panel || !row) continue;
-          if (i === D.origin && D.phase === "opening") shapeOpening(panel, wide);
-          const r = panel.getBoundingClientRect();
+          const shaping = i === D.origin && D.phase === "opening" && D.from === "tour" && wide;
+          const column = shaping ? (panel.parentElement?.getBoundingClientRect().width ?? 0) : 0;
+          seen.push({ i, panel, r: panel.getBoundingClientRect(), rr: row.getBoundingClientRect(), column });
+        }
+        const stageW = wide ? (stickyRef.current?.clientWidth ?? window.innerWidth) : 0;
+        for (const { i, panel, r: measured, rr, column } of seen) {
+          let r = measured;
+          if (i === D.origin && D.phase === "opening") {
+            // (Its left edge stays put: the new width is all that changes.)
+            const w = shapeOpening(panel, wide, column, stageW);
+            if (w !== null) r = new DOMRect(r.left, r.top, w, r.height);
+          }
           if (r.height < 1 || r.bottom < -60 || r.top > vh + 60) continue;
           // Docked under the strip: 0; still below: < 0; scrolled away above: > 0.
           let o = 0;
           if (r.top > top + 0.5) o = -(r.top - top) / r.height;
           else if (r.top < top - 0.5) o = (top - r.top) / r.height;
-          const rr = row.getBoundingClientRect();
           const read = clamp((top - rr.top) / Math.max(1, rr.height - r.height - 24), 0, 1);
           let cy = r.top + r.height / 2;
           // A book URL: the book rises onto its panel. Closing: it flies up and away.
@@ -1106,6 +1321,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         } else {
           marqueeRef.current?.setActive(runSlot[cur] ?? 0, { anchorX, instant: reduced.current });
           if (paletteScrub.current) scrubPalette(cur, cur, 1);
+        }
+        // The pages either side of the one being read are filled in first (and the rest outward from it).
+        if (cur !== wanted) {
+          wanted = cur;
+          detailRefs.want?.(cur);
         }
         store.set({ current: cur, section: "detail", stageActive: true });
         return;
@@ -1217,19 +1437,70 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   /* --------------------------- detail pages -------------------------- */
 
   // The stream changing under a detail page (it ceases to follow a shelf, or starts to: back or forward between
-  // book pages) adds or removes pages above the one being read: keep that page where it was on screen.
+  // book pages; or the rest of it arrives after a book opened on its own) adds or removes pages above the one being
+  // read: keep that page where it was on screen.
   useLayoutEffect(() => {
     const a = anchor.current;
     const el = a ? detailRefs.articles.get(a.i) : undefined;
     if (!a || !el || !store.get().detail) return;
     const dy = el.getBoundingClientRect().top - a.top;
     if (Math.abs(dy) < 1) return;
-    const l = lenisRef.current;
-    if (l) {
-      l.resize();
-      l.scrollTo(l.scroll + dy, { immediate: true, force: true });
-    } else window.scrollBy(0, dy);
-  }, [stream, detailRefs, store]);
+    shiftScroll(lenisRef.current, dy);
+  }, [stream, fullStream, onlyBook, detailRefs, store]);
+
+  // Pages coming within reach (a screen and a half away) are no longer skipped outright (see .detail-article in
+  // globals.css). And a page above the one being read that turns from its placeholder into its real height (or
+  // changes height for any other reason) doesn't move the page being read: the scroll takes the difference.
+  const farIo = useRef<IntersectionObserver | null>(null);
+  const sizeRo = useRef<ResizeObserver | null>(null);
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          e.target.removeAttribute("data-far");
+          io.unobserve(e.target);
+        }
+      },
+      { rootMargin: "150% 0px" },
+    );
+    const ro = new ResizeObserver(() => {
+      const a = anchor.current;
+      const D = det.current;
+      // Only against this frame's measure (a scroll since then would read as a change of height).
+      if (!a || a.frame !== gsap.ticker.frame || !store.get().detail || D.phase === "home" || D.phase === "closing") return;
+      const el = detailRefs.articles.get(a.i);
+      if (!el) return;
+      const dy = el.getBoundingClientRect().top - a.top;
+      if (Math.abs(dy) < 0.5) return;
+      shiftScroll(lenisRef.current, dy);
+    });
+    farIo.current = io;
+    sizeRo.current = ro;
+    return () => {
+      io.disconnect();
+      ro.disconnect();
+      farIo.current = null;
+      sizeRo.current = null;
+    };
+  }, [detailRefs, store]);
+  // Every page mounted so far, watched (watching one twice is harmless).
+  useEffect(() => {
+    for (const el of detailRefs.articles.values()) {
+      sizeRo.current?.observe(el);
+      if (el.hasAttribute("data-far")) farIo.current?.observe(el);
+    }
+  }, [streamOn, fullStream, onlyBook, stream, detailRefs]);
+  // Native scroll anchoring would make its own corrections for those heights (and Lenis would undo them): off while
+  // a detail page shows.
+  useEffect(() => {
+    if (!detail) return;
+    const s = document.documentElement.style;
+    s.overflowAnchor = "none";
+    return () => {
+      s.removeProperty("overflow-anchor");
+    };
+  }, [detail]);
 
   // Leaving for a shelf's page: nothing left to wait for once this page has gone.
   useEffect(() => {
@@ -1291,19 +1562,33 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     /** Glide the stream to another book's page. */
     const jump = (i: number, tries = 0) => {
       const el = detailRefs.articles.get(i);
-      // Not in the stream yet (it is changing to take that book in): once it has.
+      // Not in the stream yet (it is changing to take that book in, or the rest of it is still on its way): once it has.
       if (!el) {
-        if (tries < 4) requestAnimationFrame(() => jump(i, tries + 1));
+        if (expandAfterOpening.current) {
+          expandAfterOpening.current = false;
+          startTransition(() => setFullStream(true));
+        }
+        if (tries < 120) requestAnimationFrame(() => jump(i, tries + 1));
         return;
       }
       if (store.get().reading) sceneRef.current?.closeBook();
-      const y = el.getBoundingClientRect().top + window.scrollY - (stripRef.current?.offsetHeight ?? 0);
+      // Filled in now, and drawn the moment it comes on screen.
+      detailRefs.want?.(i);
+      for (const k of neighbours(i)) detailRefs.articles.get(k)?.removeAttribute("data-far");
+      const strip = stripRef.current?.offsetHeight ?? 0;
+      const y = el.getBoundingClientRect().top + window.scrollY - strip;
       const l = lenisRef.current;
       // The colours and the title strip go straight from this book to that one, not through every book between.
       const from = store.get().current;
       const y0 = l ? l.scroll : window.scrollY;
       if (from !== i && Math.abs(y - y0) > 2) D.jump = { from, to: i, y0, y1: y, at: performance.now() };
-      if (l) l.scrollTo(y, { duration: reduced.current ? 0.01 : 1.1, easing: easeInOutCubic, force: true });
+      // Pages passed on the way that hadn't been on screen yet held places of about their height: settle on the page
+      // itself once there.
+      const land = () => {
+        const y2 = el.getBoundingClientRect().top + window.scrollY - strip;
+        if (l && Math.abs(y2 - l.scroll) > 1) l.scrollTo(y2, { duration: reduced.current ? 0.01 : 0.35, easing: easeOutCubic, force: true });
+      };
+      if (l) l.scrollTo(y, { duration: reduced.current ? 0.01 : 1.1, easing: easeInOutCubic, force: true, onComplete: land });
       else window.scrollTo({ top: y });
     };
     const open = (i: number, viaRouter = false) => {
@@ -1324,6 +1609,18 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       D.pendingEnter = true;
       D.tl?.kill();
       sceneRef.current?.focus(neighbours(i));
+      if (detailRefs.articles.size === 0) {
+        // The stream isn't in yet (it mounts once the home page is idle): this book's page alone for now, the rest
+        // once it has opened.
+        expandAfterOpening.current = true;
+        setStreamOnly(i);
+        setFullStream(false);
+      } else {
+        // Its page and the pages either side are filled in and drawn in the very frame the stream shows (see
+        // DetailStream, .detail-article).
+        detailRefs.want?.(i);
+        for (const k of neighbours(i)) detailRefs.articles.get(k)?.removeAttribute("data-far");
+      }
       setStreamOn(true);
       store.set({ detail: true, current: i, section: "detail", detailReturn: returnFor(i), hovered: -1, lookInside: null });
       if (!viaRouter) {
@@ -1337,6 +1634,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       if (st.reading) sceneRef.current?.closeBook();
       D.tl?.kill();
       D.phase = "closing";
+      // Shut before it had finished opening (the rest of the stream was waiting for that): the rest now.
+      if (expandAfterOpening.current) {
+        expandAfterOpening.current = false;
+        startTransition(() => setFullStream(true));
+      }
       if (st.scope && !viaRouter) {
         // Opened from a shelf: back to it, the book flying up and away as the page goes. (Carried in from there and
         // not yet on its panel, it leaves as it stands: its shelf's pictures go with the page, so this stage's own
@@ -1576,7 +1878,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     const D = det.current;
     const stripH = stripRef.current?.offsetHeight ?? 0;
 
-    if (detail && streamOn && fullStream && D.pendingEnter) {
+    // (The book's page is there: the rest of the stream may still be on its way, see `streamOnly`.)
+    if (detail && streamOn && (fullStream || (!streamHeld && onlyBook === store.get().current)) && D.pendingEnter) {
       D.pendingEnter = false;
       const i = store.get().current;
       const el = detailRefs.articles.get(i);
@@ -1598,6 +1901,13 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       D.mix = D.exit = D.enter = 0;
       D.origin = -1;
       D.phase = "home";
+      // Hidden again, the pages go back to being skipped outright: the next book opened draws only its own page and
+      // its neighbours' when the stream shows (the rest as the reader comes near them).
+      for (const el of detailRefs.articles.values()) {
+        if (el.hasAttribute("data-far")) continue;
+        el.setAttribute("data-far", "");
+        farIo.current?.observe(el);
+      }
       const quick = reduced.current;
       if (target.kind === "tour") {
         // Back on the tour (Stripe Press): the artwork opens out of a slit and the book drops in from above.
@@ -1621,7 +1931,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
       applyPalette.current();
     }
-  }, [detail, streamOn, fullStream, beginOpening, clearOpening, detailRefs, measure, scrollNow, store]);
+  }, [detail, streamOn, fullStream, onlyBook, streamHeld, beginOpening, clearOpening, detailRefs, measure, scrollNow, store]);
 
   // The cart's URL loaded directly: the page underneath stays put and the canvas covers the viewport.
   useEffect(() => {
@@ -1720,10 +2030,12 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   // The rest of the stream: straight after hydration on a book URL (carried
   // in from a shelf's page, once the book has landed), and while the home
   // page is idle otherwise (so opening a book doesn't stall on rendering every
-  // page at the click).
+  // page at the click). Rendered as a transition: React works through the 62
+  // pages in slices between frames instead of in one long task. (A book
+  // opened on its own first gets the rest once it has opened: see beginOpening.)
   useEffect(() => {
-    if (!fullStream && !streamHeld) {
-      const id = requestAnimationFrame(() => setFullStream(true));
+    if (!fullStream && !streamHeld && !expandAfterOpening.current) {
+      const id = requestAnimationFrame(() => startTransition(() => setFullStream(true)));
       return () => cancelAnimationFrame(id);
     }
   }, [fullStream, streamHeld]);
@@ -1733,7 +2045,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1));
     const cancel = window.cancelIdleCallback ?? window.clearTimeout;
     const t = window.setTimeout(() => {
-      handle = idle(() => setStreamOn(true));
+      handle = idle(() => startTransition(() => setStreamOn(true)));
     }, 4000);
     let handle = 0;
     return () => {
@@ -1742,30 +2054,56 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     };
   }, [streamOn, sceneReady]);
 
-  // A book URL: sample the book's colour (and its neighbours', for the sheets
-  // either side) from the cover straight away, as the scene would, instead of
-  // waiting for the scene to load every cover — the page takes its colours
-  // within moments of loading rather than seconds.
+  // On a book's page: sample the colours of the book being read and of the
+  // books either side from their covers straight away, as the scene would,
+  // instead of waiting for the scene to get to them. The page takes its
+  // colours within moments of loading rather than seconds, and the sheets
+  // either side wear their own (a sheet without is restyled by every change of
+  // the page's colours). The neighbours' are worked out between frames.
   useEffect(() => {
-    if (!store.get().detail) return;
     const abort = new AbortController();
-    const { order, slotOf } = flow.current;
-    const at = slotOf[store.get().current] ?? 0;
-    for (const i of [order[at], order[at + 1], order[at - 1]]) {
-      if (i === undefined || palettes.current.has(i)) continue;
-      const book = books[i];
-      loadImage(book.cover.sm, abort.signal)
-        .then((img) => {
-          if (palettes.current.has(i)) return;
-          palettes.current.set(i, book.design.theme ? hexToRgb(book.design.theme) : dominantColor(trimCover(img, 360), 0, 1));
+    const asked = new Set<number>();
+    const idle = (cb: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(cb, { timeout: 600 }) : window.setTimeout(cb, 1));
+    const sample = () => {
+      const s = store.get();
+      if (!s.detail) return;
+      const { order, slotOf } = flow.current;
+      const at = slotOf[s.current] ?? 0;
+      for (const [k, i] of [order[at], order[at + 1], order[at - 1], order[at + 2]].entries()) {
+        if (i === undefined || palettes.current.has(i) || asked.has(i)) continue;
+        asked.add(i);
+        const book = books[i];
+        const set = (color: { r: number; g: number; b: number }) => {
+          if (palettes.current.has(i) || abort.signal.aborted) return;
+          palettes.current.set(i, color);
+          paletteRev.current++;
           applyPalette.current();
-        })
-        .catch(() => undefined);
-    }
-    return () => abort.abort();
-    // Once, for the URL the page was loaded at.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+        };
+        if (book.design.theme) {
+          set(hexToRgb(book.design.theme));
+          continue;
+        }
+        // (The scene's own picture of the cover, at its size once it has one, read the same way: the same colour, and
+        // one download.)
+        const read = (img: Picture) => {
+          try {
+            set(coverColour(scanCover(img), 0, 1));
+          } finally {
+            freePicture(img);
+          }
+        };
+        loadImage(sized(book.cover.sm, sceneRef.current?.quality.coverSmall ?? 360), abort.signal)
+          .then((img) => (k === 0 ? read(img) : idle(() => read(img))))
+          .catch(() => asked.delete(i));
+      }
+    };
+    sample();
+    const unsubscribe = store.subscribe(sample);
+    return () => {
+      unsubscribe();
+      abort.abort();
+    };
+  }, [store, books]);
 
   // Editions: the row under the pointer on a book page shows on its 3D book
   // (a paperback's thin covers, an e-book's hologram, an audiobook's sound
@@ -2343,8 +2681,10 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
             </button>
           </div>
         )}
+        {/* (Read out, never seen: a book's page doesn't dress it in its colours, see the palette effect.) */}
         <div
           ref={listboxRef}
+          data-no-paint
           role="listbox"
           tabIndex={0}
           aria-label={copy.shelfHint}
@@ -2407,7 +2747,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
 
       {/* Scrolling content: one artwork panel per featured book, then room for the shelf
           (or, on a detail page, every book's page). */}
-      <div className="stage-content relative" style={{ marginTop: "-100svh", paddingTop: "var(--stage-top)" }}>
+      <div ref={contentRef} className="stage-content relative" style={{ marginTop: "-100svh", paddingTop: "var(--stage-top)" }}>
         <div hidden={detail}>
         {featured.map((f, j) => {
           const book = books[f.index];
@@ -2454,7 +2794,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         </div>
         {streamOn && (
           <div ref={streamRef} hidden={!detail}>
-            <DetailStream books={books} order={stream.order} backdrops={data.backdrops} refs={detailRefs} only={fullStream ? null : firstBook} lead={firstBook} />
+            <DetailStream books={books} order={stream.order} backdrops={data.backdrops} refs={detailRefs} only={onlyBook} lead={firstBook} />
           </div>
         )}
       </div>

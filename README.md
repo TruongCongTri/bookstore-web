@@ -230,7 +230,8 @@ deep sea, the reviews' night colours.
 The page has to run smoothly on a strong laptop and on a weak, slow phone. What it costs, and what adapts:
 
 - **Quality tiers** (`components/three/quality.ts`). The 3D scene guesses the device's tier from what the
-  browser says (memory, cores, a phone's small dense screen, data saver), then refines it by the GPU's name once
+  browser says (memory, cores, a phone's small dense screen, data saver) and a 6 ms measure of the processor's
+  speed (a slow one holds back styles and layout whatever the GPU), then refines it by the GPU's name once
   its context exists (integrated graphics of a few years ago, entry-level phone GPUs and software renderers come
   down; Apple, NVIDIA, Radeon, Iris Xe, recent Adreno/Mali go up). Per tier: pixel ratio cap (2 / 1.5 / 1, 1.25
   on a low-end phone), anti-aliasing (off on low), shadow map (2048 / 1024 / 1024) and its filter taps (16 / 12 /

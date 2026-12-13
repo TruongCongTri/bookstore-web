@@ -40,15 +40,52 @@ export function getNoiseTile() {
   return c;
 }
 
-function ellipsize(ctx: CanvasRenderingContext2D, text: string, max: number) {
-  if (ctx.measureText(text).width <= max) return text;
-  let lo = 0;
-  let hi = text.length;
+/**
+ * The largest n from `lo` to `hi` for which `ok(n)` holds (it holds up to some n, and not past it; at `lo` it is taken
+ * to). Sought out from a guess in growing steps, then halved down: a few tries when the guess is near, where halving
+ * the whole range takes many. (Each try here measures text, which on a slow phone takes milliseconds.)
+ */
+function largest(ok: (n: number) => boolean, lo: number, hi: number, guess: number) {
+  if (hi <= lo) return lo;
+  let g = Math.min(hi, Math.max(lo + 1, Math.round(guess)));
+  let step = Math.max(1, Math.round((g - lo) * 0.12));
+  if (ok(g)) {
+    lo = g;
+    while (lo < hi) {
+      const t = Math.min(hi, lo + step);
+      if (!ok(t)) {
+        hi = t - 1;
+        break;
+      }
+      lo = t;
+      step *= 2;
+    }
+  } else {
+    hi = g - 1;
+    while (lo < hi) {
+      const t = Math.max(lo + 1, g - step);
+      if (ok(t)) {
+        lo = t;
+        break;
+      }
+      hi = t - 1;
+      g = t;
+      step *= 2;
+    }
+  }
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (ctx.measureText(`${text.slice(0, mid).trimEnd()}…`).width <= max) lo = mid;
+    if (ok(mid)) lo = mid;
     else hi = mid - 1;
   }
+  return lo;
+}
+
+function ellipsize(ctx: CanvasRenderingContext2D, text: string, max: number) {
+  const full = ctx.measureText(text).width;
+  if (full <= max) return text;
+  const fits = (n: number) => ctx.measureText(`${text.slice(0, n).trimEnd()}…`).width <= max;
+  const lo = largest(fits, 0, text.length, (text.length * max) / full);
   return lo > 0 ? `${text.slice(0, lo).trimEnd()}…` : "";
 }
 
@@ -399,26 +436,41 @@ function ean13(isbn: string): string | null {
   return bits + "101";
 }
 
-/** Lines of `text` wrapped to `max` px, at most `limit` lines (the last ellipsized). */
+/**
+ * Lines of `text` wrapped to `max` px, at most `limit` lines (the last ellipsized). Each line takes as many words as
+ * fit (at least one), as if they were added one at a time; how many is guessed from the width of a character so far,
+ * then checked, so a line costs a few measurements rather than one a word.
+ */
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, limit: number) {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
-  let line = "";
-  for (let i = 0; i < words.length; i++) {
-    const next = line ? `${line} ${words[i]}` : words[i];
-    if (ctx.measureText(next).width <= max || !line) {
-      line = next;
-      continue;
-    }
-    lines.push(line);
-    line = words[i];
-    if (lines.length === limit - 1) {
-      line = ellipsize(ctx, words.slice(i).join(" "), max);
+  let perChar = 0.5 * (parseFloat(/([\d.]+)px/.exec(ctx.font)?.[1] ?? "") || 16);
+  const span = (s: number, k: number) => words.slice(s, s + k).join(" ");
+  const fits = (s: number, k: number) => {
+    const line = span(s, k);
+    const w = ctx.measureText(line).width;
+    perChar = w / line.length;
+    return w <= max;
+  };
+  /** How many words from the s-th fit on a line. */
+  const count = (s: number) => {
+    const room = max / perChar;
+    let k = 1;
+    for (let len = words[s].length; s + k < words.length && len + 1 + words[s + k].length <= room; k++) len += 1 + words[s + k].length;
+    return largest((k) => fits(s, k), 1, words.length - s, k);
+  };
+  for (let s = 0; s < words.length; ) {
+    const k = count(s);
+    if (lines.length > 0 && lines.length === limit - 1) {
+      // The last line: the rest, cut short where it no longer fits (which is within its first k + 1 words).
+      lines.push(s + k < words.length ? ellipsize(ctx, span(s, k + 1), max) : k === 1 ? ellipsize(ctx, words[s], max) : span(s, k));
       break;
     }
+    lines.push(span(s, k));
+    if (lines.length >= limit) break;
+    s += k;
   }
-  if (line) lines.push(line);
-  return lines.slice(0, limit);
+  return lines.filter(Boolean).slice(0, limit);
 }
 
 /**

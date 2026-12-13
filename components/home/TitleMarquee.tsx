@@ -120,6 +120,8 @@ export function TitleMarquee({
       const visible = screenX + w + 160 > 0 && screenX - 40 < width;
       if (visible !== shown.current[i]) {
         el.style.visibility = visible ? "visible" : "hidden";
+        // Off the strip, its title isn't styled either: a change of the page's colours restyled every one of them.
+        el.style.contentVisibility = visible ? "" : "hidden";
         shown.current[i] = visible;
       }
       if (!visible) continue;
@@ -238,6 +240,12 @@ export function TitleMarquee({
     const s = state.current;
     s.mobile = window.innerWidth <= MOBILE_MAX_W;
     s.gap = s.mobile ? 30 : 72;
+    // Every title laid out to be measured (layout hides the ones off the strip again).
+    for (let i = 0; i < itemEls.current.length; i++) {
+      const el = itemEls.current[i];
+      if (el) el.style.contentVisibility = "";
+    }
+    shown.current = [];
     metrics.current = itemEls.current.map((el) => {
       const italic = el.querySelector<HTMLElement>("[data-role=italic]");
       const up = el.querySelector<HTMLElement>("[data-role=upright]");

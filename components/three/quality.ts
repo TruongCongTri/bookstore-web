@@ -3,8 +3,9 @@
  * picture (sharp, anti-aliased, fine soft shadows, big textures); a phone or
  * a weak laptop a lighter one (fewer pixels, coarser shadows, smaller
  * textures, less memory) so it keeps moving smoothly. The tier is a first
- * guess from what the browser says about the device and its GPU; while the
- * scene runs, its frame times correct it (see BookScene's resolution governor).
+ * guess from what the browser says about the device and its GPU, and from a
+ * quick measure of its processor; while the scene runs, its frame times
+ * correct it (see BookScene's resolution governor).
  * `?quality=low|mid|high` forces one, for testing.
  */
 
@@ -99,6 +100,39 @@ function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
   }
 }
 
+let cpuSpeed: number | undefined;
+
+/**
+ * How quick the CPU is, in sorts of a thousand numbers a millisecond: a typed array's sort is native code in every
+ * engine, so this is the processor's speed, not the JIT's warm-up. The better of two 3 ms tries (a hitch only ever
+ * slows one), measured once. A recent laptop does about 15; a budget phone a few.
+ */
+function cpuSpeedNow(): number {
+  if (cpuSpeed !== undefined) return cpuSpeed;
+  const n = 1024;
+  const src = new Float64Array(n);
+  const work = new Float64Array(n);
+  let s = 0x9e3779b9;
+  for (let i = 0; i < n; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    src[i] = s / 4294967296;
+  }
+  const tryFor = (ms: number) => {
+    let k = 0;
+    const t0 = performance.now();
+    let t = t0;
+    do {
+      work.set(src);
+      work.sort();
+      k++;
+      t = performance.now();
+    } while (t - t0 < ms);
+    return k / (t - t0);
+  };
+  cpuSpeed = Math.max(tryFor(3), tryFor(3));
+  return cpuSpeed;
+}
+
 function deviceScore() {
   const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
   const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -115,6 +149,12 @@ function deviceScore() {
   return { score, coarse };
 }
 
+/** A slow processor holds the whole page back (styles, layout, the scene's own work), however good the GPU. */
+function cpuPenalty() {
+  const cpu = cpuSpeedNow();
+  return cpu < 3 ? 4 : cpu < 6 ? 2 : 0;
+}
+
 function build(tier: QualityTier, coarse: boolean): Quality {
   const dpr = window.devicePixelRatio || 1;
   // Phones have very dense screens: past ~2x the extra pixels cost more than they show.
@@ -128,7 +168,7 @@ const tierOf = (score: number): QualityTier => (score >= 3 ? "high" : score >= 0
 /** A first guess at the device's tier, before the scene's WebGL context exists (it decides anti-aliasing). */
 export function guessQuality(): Quality {
   const { score, coarse } = deviceScore();
-  return build(forced() ?? tierOf(score + 1), coarse);
+  return build(forced() ?? tierOf(score + 1 - cpuPenalty()), coarse);
 }
 
 /**
@@ -141,6 +181,6 @@ export function refineQuality(first: Quality, gl: WebGLRenderingContext | WebGL2
   if (forced()) return first;
   const { score, coarse } = deviceScore();
   const gpu = gpuName(gl);
-  const tier = tierOf(score + (STRONG_GPU.test(gpu) ? 2 : 0) - (WEAK_GPU.test(gpu) ? 3 : 0));
+  const tier = tierOf(score - cpuPenalty() + (STRONG_GPU.test(gpu) ? 2 : 0) - (WEAK_GPU.test(gpu) ? 3 : 0));
   return { ...build(tier, coarse), antialias: first.antialias, powerPreference: first.powerPreference };
 }

@@ -27,7 +27,38 @@ export function sized(url: string, width: number) {
   return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
 }
 
-export function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
+/** A decoded picture: a bitmap decoded off the main thread where the browser makes one, else the loaded <img>. */
+export type Picture = ImageBitmap | HTMLImageElement;
+
+/** A picture's size, px. */
+export function sizeOf(p: Picture) {
+  return p instanceof HTMLImageElement ? { w: p.naturalWidth, h: p.naturalHeight } : { w: p.width, h: p.height };
+}
+
+/** Lets a picture's pixels go at once, once drawn (a bitmap's; an <img> is left to the collector). */
+export function freePicture(p: Picture) {
+  if (!(p instanceof HTMLImageElement)) p.close();
+}
+
+/**
+ * Fetches an image and decodes it off the main thread, into memory the CPU reads (an ImageBitmap): drawing it into a
+ * canvas is then a copy. (An <img> is decoded for the screen, into the GPU's memory: a canvas that reads its pixels
+ * back decodes it all over again, on the main thread.) An <img> where a bitmap can't be made (an SVG, an old browser).
+ */
+export async function loadImage(url: string, signal?: AbortSignal): Promise<Picture> {
+  if (typeof createImageBitmap !== "function") return loadElement(url, signal);
+  // (Low, as an <img> of a picture not yet on screen would be: the page's own files come first.)
+  const res = await fetch(url, { signal, priority: "low" });
+  if (!res.ok) throw new Error(`Could not load ${url}`);
+  const blob = await res.blob();
+  try {
+    return await createImageBitmap(blob);
+  } catch {
+    return loadElement(url, signal);
+  }
+}
+
+function loadElement(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -58,24 +89,44 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 /** Print artwork as supplied (no trimming), scaled so the longest side is at most `maxSide`. */
-export function fitImage(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
-  const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = makeCanvas(img.naturalWidth * k, img.naturalHeight * k);
+export function fitImage(img: Picture, maxSide: number): HTMLCanvasElement {
+  const { w, h } = sizeOf(img);
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  const c = makeCanvas(w * k, h * k);
   c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
 
+/** Where the cover is in a store photo: a small copy of the photo (kept by the CPU) and the cover's box in it. */
+export interface CoverScan {
+  probe: HTMLCanvasElement;
+  /** Probe pixels a photo pixel. */
+  scan: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** A mockup on a transparent background (flattened onto paper). */
+  transparent: boolean;
+  /** The cover at most 64 × 96, as RGBA (see `coverColour`). */
+  small?: { data: Uint8ClampedArray; w: number; h: number };
+}
+
+/** The paper a transparent mockup is flattened onto. */
+const PAPER = "#f3efe6";
+
 /**
  * Some covers are product mockups on a transparent or flat background, a
  * cover letterboxed inside a square photo, or a picture book's square or
- * landscape cover on the store's tall canvas. Finds the cover's bounding box
- * and returns it cropped and scaled so the longest side is at most `maxSide`.
+ * landscape cover on the store's tall canvas. Finds the cover's bounding box,
+ * on a small copy of the photo.
  */
-export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
+export function scanCover(img: Picture): CoverScan {
   // Analyse at a small size for speed.
-  const scan = Math.min(1, 220 / Math.max(img.naturalWidth, img.naturalHeight));
-  const sw = Math.max(8, Math.round(img.naturalWidth * scan));
-  const sh = Math.max(8, Math.round(img.naturalHeight * scan));
+  const size = sizeOf(img);
+  const scan = Math.min(1, 220 / Math.max(size.w, size.h));
+  const sw = Math.max(8, Math.round(size.w * scan));
+  const sh = Math.max(8, Math.round(size.h * scan));
   const probe = makeCanvas(sw, sh);
   const pctx = probe.getContext("2d", { willReadFrequently: true })!;
   pctx.drawImage(img, 0, 0, sw, sh);
@@ -95,7 +146,7 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
     ...corners.map((i) => Math.abs(data[i] - bg.r) + Math.abs(data[i + 1] - bg.g) + Math.abs(data[i + 2] - bg.b)),
   );
   const nearWhite = luminance(bg) > 0.75 && Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b) < 28;
-  const squarish = img.naturalHeight / img.naturalWidth < 1.2;
+  const squarish = size.h / size.w < 1.2;
   const letterboxed = cornerSpread < 30 && nearWhite && squarish;
   // The other way round: a picture book's cover, square or wider, set on the
   // store's portrait canvas with white above and below it. It is trimmed only
@@ -147,6 +198,12 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
     }
   }
 
+  return { probe, scan, x0, y0, x1, y1, transparent };
+}
+
+/** The cover (see `scanCover`) cropped out of its photo and scaled so the longest side is at most `maxSide`. */
+export function trimCover(img: Picture, maxSide: number, at: CoverScan = scanCover(img)): HTMLCanvasElement {
+  const { scan, x0, y0, x1, y1, transparent } = at;
   const sx = x0 / scan;
   const sy = y0 / scan;
   const sWidth = (x1 - x0 + 1) / scan;
@@ -156,7 +213,7 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
   const ctx = out.getContext("2d")!;
   if (transparent) {
     // Mockup PNGs: flatten onto paper white so any remaining alpha doesn't show.
-    ctx.fillStyle = "#f3efe6";
+    ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, out.width, out.height);
   }
   ctx.imageSmoothingQuality = "high";
@@ -166,32 +223,45 @@ export function trimCover(img: HTMLImageElement, maxSide: number): HTMLCanvasEle
 
 /**
  * Most common colour (coarsely quantised) inside a horizontal band of the
- * canvas, given as fractions of its width. Returns the mean of that bin, so
+ * cover, given as fractions of its width. Returns the mean of that bin, so
  * the colour actually appears on the cover instead of being a muddy average.
+ * Read off the scan's copy, which the CPU keeps: never read back from the GPU.
  */
-export function dominantColor(canvas: HTMLCanvasElement, fromX = 0, toX = 1): RGB {
-  const w = Math.min(64, canvas.width);
-  const h = Math.min(96, canvas.height);
-  const small = makeCanvas(w, h);
-  const ctx = small.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(canvas, 0, 0, w, h);
+export function coverColour(at: CoverScan, fromX = 0, toX = 1): RGB {
+  if (!at.small) {
+    const bw = at.x1 - at.x0 + 1;
+    const bh = at.y1 - at.y0 + 1;
+    const w = Math.min(64, bw);
+    const h = Math.min(96, bh);
+    const small = makeCanvas(w, h);
+    const ctx = small.getContext("2d", { willReadFrequently: true })!;
+    if (at.transparent) {
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.drawImage(at.probe, at.x0, at.y0, bw, bh, 0, 0, w, h);
+    at.small = { data: ctx.getImageData(0, 0, w, h).data, w, h };
+  }
+  const { data, w, h } = at.small;
   const xa = Math.floor(fromX * w);
-  const xb = Math.max(xa + 1, Math.ceil(toX * w));
-  const { data } = ctx.getImageData(xa, 0, xb - xa, h);
+  const xb = Math.min(w, Math.max(xa + 1, Math.ceil(toX * w)));
 
   const bins = new Map<number, { n: number; r: number; g: number; b: number }>();
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 128) continue;
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
-    const bin = bins.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
-    bin.n++;
-    bin.r += r;
-    bin.g += g;
-    bin.b += b;
-    bins.set(key, bin);
+  for (let y = 0; y < h; y++) {
+    for (let x = xa; x < xb; x++) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] < 128) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+      const bin = bins.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+      bin.n++;
+      bin.r += r;
+      bin.g += g;
+      bin.b += b;
+      bins.set(key, bin);
+    }
   }
   let best: { n: number; r: number; g: number; b: number } | null = null;
   for (const bin of bins.values()) if (!best || bin.n > best.n) best = bin;

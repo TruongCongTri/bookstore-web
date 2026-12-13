@@ -3,7 +3,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { hexToRgb } from "@/lib/color";
 import type { BookDesign } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
-import { dominantColor, fitImage, loadImage, shade, sized, trimCover, type RGB } from "./imageTools";
+import { coverColour, fitImage, freePicture, loadImage, scanCover, shade, sized, trimCover, type Picture, type RGB } from "./imageTools";
 import { drawBack, drawBackCover, drawFlyleaf, drawPageEdges, drawPastedown, drawSpine, withHinge } from "./canvasTextures";
 import { PageReader, type ReaderEvent } from "./pageReader";
 import { guessQuality, refineQuality, type Quality } from "./quality";
@@ -45,6 +45,26 @@ export interface SceneLayout {
   panelHeight: number;
   /** Scroll distance between two featured books. */
   step: number;
+}
+
+/** Resolves once the GPU has done all the work asked of it so far, without waiting on it (a fence, looked at between frames). */
+function gpuCaughtUp(gl: WebGLRenderingContext | WebGL2RenderingContext): Promise<void> {
+  if (!("fenceSync" in gl)) return Promise.resolve();
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) return Promise.resolve();
+  gl.flush();
+  return new Promise((resolve) => {
+    const look = () => {
+      const state = gl.clientWaitSync(sync, 0, 0);
+      if (state === gl.TIMEOUT_EXPIRED) {
+        window.setTimeout(look, 8);
+        return;
+      }
+      gl.deleteSync(sync);
+      resolve();
+    };
+    look();
+  });
 }
 
 export interface SceneFrame {
@@ -716,8 +736,22 @@ export class BookScene {
   private visW = 60;
   private visH = 40;
   private mobile = false;
+  /**
+   * A white pixel: what each material a picture comes to wears from the start, so the shader it is made with is the
+   * one it keeps (see `setMap`, `precompile`).
+   */
+  private blank = (() => {
+    const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  })();
   private queue: number[] = [];
   private inFlight = 0;
+  /** Canvas work waiting for a turn (see `turn`); until when it waits anyway (see `hold`); a turn coming. */
+  private turns: (() => void)[] = [];
+  private holdUntil = 0;
+  private turnComing = false;
   /** Hushed: the only book whose textures load meanwhile (see `hush`); -1 when all may. */
   private only = -1;
   private abort = new AbortController();
@@ -880,7 +914,7 @@ export class BookScene {
       (e) => this.onReader?.(e),
       () => (this.lastStatic = ""),
     );
-    this.ready = new Promise((r) => (this.readyResolve = r));
+    const pictures = new Promise<void>((r) => (this.readyResolve = r));
 
     // What the device can take: a first guess makes the context (anti-aliasing), its GPU's name settles the rest
     // (pixel ratio, shadows, texture sizes); frame times then fine-tune the pixel ratio as it runs.
@@ -972,7 +1006,37 @@ export class BookScene {
         if (fa !== fb) return fa - fb;
         return Math.abs(slotOf[a] - seedSlot) - Math.abs(slotOf[b] - seedSlot);
       });
+    this.ready = Promise.all([pictures, this.precompile()]).then(() => undefined);
     this.pump();
+  }
+
+  /**
+   * The scene's shaders, compiled while the first pictures load (side by side, where the browser can) rather than in
+   * the frames that first draw them: one book's materials (every book's are the same), the shadow catcher, the shadow
+   * stand-ins. Then, once the GPU has caught up, each is asked for its inputs: the first such question waits for
+   * everything queued before it, and asked in a scene's first frame (by the shadow catcher, drawn last) that is every
+   * book's upload and drawing — a tenth of a second on a laptop, each time a shelf comes into view. Should any of it
+   * fail, they compile as they are first drawn, as before.
+   */
+  private async precompile() {
+    const parts: THREE.Object3D[] = [this.wall, this.shadowBoxes];
+    if (this.entries[0]) parts.push(this.entries[0].group);
+    try {
+      await Promise.all(parts.map((o) => this.renderer.compileAsync(o, this.camera, this.scene)));
+      await gpuCaughtUp(this.renderer.getContext());
+      if (this.disposed) return;
+      for (const part of parts) {
+        part.traverse((o) => {
+          const mats = (o as THREE.Mesh).material;
+          for (const mat of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+            const { currentProgram } = this.renderer.properties.get(mat) as { currentProgram?: { getUniforms(): unknown } };
+            currentProgram?.getUniforms();
+          }
+        });
+      }
+    } catch {
+      /* drawn as they come */
+    }
   }
 
   /* ---------------------------- setup ----------------------------- */
@@ -1095,13 +1159,14 @@ export class BookScene {
 
   private createEntry(book: SceneBook, index: number, slot: number): Entry {
     const placeholder = new THREE.Color(0xd9d4c7);
-    const cover = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.6, metalness: 0 });
-    const spine = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.55, metalness: 0 });
-    const back = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.75, metalness: 0 });
+    const map = this.blank;
+    const cover = new THREE.MeshStandardMaterial({ map, color: placeholder, roughness: 0.6, metalness: 0 });
+    const spine = new THREE.MeshStandardMaterial({ map, color: placeholder, roughness: 0.55, metalness: 0 });
+    const back = new THREE.MeshStandardMaterial({ map, color: placeholder, roughness: 0.75, metalness: 0 });
     const edge = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.8, metalness: 0 });
     const frontEdge = new THREE.MeshStandardMaterial({ color: placeholder, roughness: 0.8, metalness: 0 });
-    const endpaper = new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.88, metalness: 0 });
-    const flyleaf = new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.88, metalness: 0 });
+    const endpaper = new THREE.MeshStandardMaterial({ map, color: 0xe9e2d2, roughness: 0.88, metalness: 0 });
+    const flyleaf = new THREE.MeshStandardMaterial({ map, color: 0xe9e2d2, roughness: 0.88, metalness: 0 });
     const fxU = { uFxHolo: { value: 0 }, uFxRadio: { value: 0 }, uFxSeam: { value: 0 }, uFxDisp: { value: 0 } };
     this.withEditions(cover, fxU, "cover");
     this.withEditions(frontEdge, fxU, "board");
@@ -1323,11 +1388,57 @@ export class BookScene {
     } else g.good = 0;
   }
 
+  /**
+   * A turn at the canvas work (cropping a cover, drawing a spine, reading a book's colours): one book's a frame,
+   * between frames, and none while the scene is busy with a page's transition or the intro (see `hold`). The work
+   * comes in as pictures arrive, several at once; taken together, a weak phone's frames would wait on it for seconds.
+   */
+  private turn(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const turn = new Promise<void>((resolve) => this.turns.push(resolve));
+    this.nextTurn();
+    return turn;
+  }
+
+  private nextTurn() {
+    if (this.turnComing || !this.turns.length || this.disposed) return;
+    this.turnComing = true;
+    const go = () => {
+      const wait = this.holdUntil - performance.now();
+      if (wait > 0 && !this.disposed) {
+        window.setTimeout(go, wait);
+        return;
+      }
+      this.turnComing = false;
+      this.turns.shift()?.();
+      this.nextTurn();
+    };
+    // After the next frame is drawn, in a task of its own (a hidden page draws no frames: straight away).
+    if (document.hidden) window.setTimeout(go, 0);
+    else requestAnimationFrame(() => window.setTimeout(go, 0));
+  }
+
+  /** Draws a loaded picture in a turn of its own (see `turn`) and lets it go; undefined if the scene went meanwhile. */
+  private async drawn<T>(img: Picture, draw: (img: Picture) => T): Promise<T | undefined> {
+    try {
+      await this.turn();
+      return this.disposed ? undefined : draw(img);
+    } finally {
+      freePicture(img);
+    }
+  }
+
+  /** Keeps the canvas work back for `ms` (the intro, a page's transition): the books' textures come after it. */
+  hold(ms: number) {
+    this.holdUntil = Math.max(this.holdUntil, performance.now() + ms);
+  }
+
   private setMap(mat: THREE.MeshStandardMaterial, tex: THREE.Texture) {
-    mat.map?.dispose();
+    // (Its shader stays: it has had a picture, the blank one, from the start. A colour or a picture is the shader's input.)
+    if (!mat.map) mat.needsUpdate = true;
+    else if (mat.map !== this.blank) mat.map.dispose();
     mat.map = tex;
     mat.color.set(0xffffff);
-    mat.needsUpdate = true;
     this.textureVersion++;
   }
 
@@ -1335,22 +1446,23 @@ export class BookScene {
     e.smallState = "loading";
     try {
       const img = await loadImage(sized(e.book.coverSm, this.quality.coverSmall), this.abort.signal);
-      if (this.disposed) return;
-      const canvas = trimCover(img, this.quality.coverSmall);
+      const drawn = await this.drawn(img, (img) => {
+        const at = scanCover(img);
+        return { at, canvas: trimCover(img, this.quality.coverSmall, at) };
+      });
+      if (!drawn) return;
+      const { at, canvas } = drawn;
       if (!e.book.dims.exact) {
         e.w = clamp(e.book.dims.h * (canvas.width / canvas.height), 9, 32);
         this.applySize(e);
       }
       // Colours: the printed design where it gives them, else read off the cover.
       const design = e.book.design;
-      const caseColor = design.case ? hexToRgb(design.case.color) : shade(dominantColor(canvas, 0, 0.12), -0.05);
+      const caseColor = design.case ? hexToRgb(design.case.color) : shade(coverColour(at, 0, 0.12), -0.05);
       e.color = caseColor;
       // The cloth wraps round the board edges (a touch darker when guessed, to read as an edge).
       const cloth = design.case ? caseColor : shade(caseColor, -0.12);
-      for (const m of [e.edge, e.frontEdge]) {
-        m.color.setRGB(cloth.r / 255, cloth.g / 255, cloth.b / 255, THREE.SRGBColorSpace);
-        m.needsUpdate = true;
-      }
+      for (const m of [e.edge, e.frontEdge]) m.color.setRGB(cloth.r / 255, cloth.g / 255, cloth.b / 255, THREE.SRGBColorSpace);
       if (e.largeState !== "done") this.setMap(e.cover, this.makeTexture(withHinge(canvas)));
       this.setMap(
         e.spine,
@@ -1372,7 +1484,7 @@ export class BookScene {
       if (design.art?.spine) void this.loadArt(e, e.spine, design.art.spine, this.quality.spine, 8);
       // The book's own colour: what fills most of its cover. The typeset back
       // cover uses it, and the endpapers and "Màu sách" theme unless the design says otherwise.
-      const page = dominantColor(canvas, 0, 1);
+      const page = coverColour(at, 0, 1);
       this.onPalette?.(e.index, design.theme ? hexToRgb(design.theme) : page);
       const paper = design.endpaper ? hexToRgb(design.endpaper.color) : page;
       const logo = design.endpaper?.logo === null ? null : design.endpaper?.logo ? hexToRgb(design.endpaper.logo) : undefined;
@@ -1381,10 +1493,7 @@ export class BookScene {
       e.look = { page, paper, cloth, logo };
       // Inside the boards and on the free endpaper, plain paper for now: their printed textures are made when the
       // book is first opened (see ensureInsides); its back when it might first be turned round (see ensureBack).
-      for (const m of [e.endpaper, e.flyleaf]) {
-        m.color.setRGB(paper.r / 255, paper.g / 255, paper.b / 255, THREE.SRGBColorSpace);
-        m.needsUpdate = true;
-      }
+      for (const m of [e.endpaper, e.flyleaf]) m.color.setRGB(paper.r / 255, paper.g / 255, paper.b / 255, THREE.SRGBColorSpace);
       this.setMap(e.back, this.makeTexture(drawBack(caseColor), 1));
       if (e.backState === "wanted") this.ensureBack(e);
     } finally {
@@ -1425,8 +1534,9 @@ export class BookScene {
   private async loadArt(e: Entry, mat: THREE.MeshStandardMaterial, url: string, maxSide: number, anisotropy: number) {
     try {
       const img = await loadImage(url, this.abort.signal);
-      if (this.disposed) return;
-      this.setMap(mat, this.makeTexture(fitImage(img, maxSide), anisotropy));
+      const canvas = await this.drawn(img, (img) => fitImage(img, maxSide));
+      if (!canvas) return;
+      this.setMap(mat, this.makeTexture(canvas, anisotropy));
       return true;
     } catch {
       if (!this.disposed) console.warn(`Book ${e.book.id}: could not load ${url}`);
@@ -1442,13 +1552,14 @@ export class BookScene {
     if (book.backSm && !book.design.art?.back) {
       try {
         const img = await loadImage(sized(book.backSm, Math.min(512, this.quality.back)), this.abort.signal);
-        if (this.disposed) return;
-        this.setMap(e.back, this.makeTexture(trimCover(img, Math.min(512, this.quality.back)), 4));
+        const canvas = await this.drawn(img, (img) => trimCover(img, Math.min(512, this.quality.back)));
+        if (canvas) this.setMap(e.back, this.makeTexture(canvas, 4));
         return;
       } catch {
         /* fall through to the typeset back */
       }
     }
+    await this.turn();
     if (this.disposed) return;
     this.setMap(
       e.back,
@@ -1477,8 +1588,8 @@ export class BookScene {
     e.largeState = "loading";
     try {
       const img = await loadImage(sized(e.book.coverLg, this.quality.coverSharp), this.abort.signal);
-      if (this.disposed) return;
-      const canvas = withHinge(trimCover(img, this.quality.coverSharp));
+      const canvas = await this.drawn(img, (img) => withHinge(trimCover(img, this.quality.coverSharp)));
+      if (!canvas) return;
       this.setMap(e.cover, this.makeTexture(canvas, 8));
       e.largeState = "done";
     } catch {
@@ -1544,8 +1655,8 @@ export class BookScene {
   private async restoreSmallCover(e: Entry) {
     try {
       const img = await loadImage(sized(e.book.coverSm, this.quality.coverSmall), this.abort.signal); // served from the HTTP cache
-      if (this.disposed || e.largeState !== "idle") return;
-      this.setMap(e.cover, this.makeTexture(withHinge(trimCover(img, this.quality.coverSmall))));
+      const canvas = await this.drawn(img, (img) => (e.largeState === "idle" ? withHinge(trimCover(img, this.quality.coverSmall)) : null));
+      if (canvas && e.largeState === "idle") this.setMap(e.cover, this.makeTexture(canvas));
     } catch {
       /* keep the sharp cover */
     }
@@ -3089,6 +3200,10 @@ export class BookScene {
     this.lastFrame = frame;
     const n = this.entries.length;
     const dt = clamp(frame.dt, 0, 0.05);
+    // A page's transition under way (a book opening or closing, the cart coming or going, a book dropping back into
+    // the tour): its frames come first, the textures after (see `turn`).
+    const { detail: d, cart: c } = frame;
+    if ((d && d.mix > 0.001 && d.mix < 0.999) || (c && c.mix > 0.001 && c.mix < 0.999) || frame.dropIn) this.hold(150);
     if (this.quality.tier === "low" && this.featuredCount > 0) {
       const at = clamp(Math.round(frame.t), 0, this.featuredCount - 1);
       if (at !== this.tourAt) {
@@ -3621,14 +3736,17 @@ export class BookScene {
   dispose({ release = false }: { release?: boolean } = {}) {
     this.disposed = true;
     this.abort.abort();
+    // Work waiting for a turn goes on, sees the scene has gone and lets its picture go.
+    for (const go of this.turns.splice(0)) go();
     for (const e of this.entries) {
       for (const m of [e.cover, e.spine, e.back, e.edge, e.frontEdge, e.endpaper, e.flyleaf]) {
-        m.map?.dispose();
+        if (m.map !== this.blank) m.map?.dispose();
         m.dispose();
       }
       // Tinted edges share the edge textures; dispose only the materials.
       for (const m of e.ownEdges) m.dispose();
     }
+    this.blank.dispose();
     this.edgeV.map?.dispose();
     this.edgeH.map?.dispose();
     this.edgeV.dispose();

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { PageLink } from "@/components/transitions/PageLink";
-import { memo, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
 import type { MotifId } from "@/lib/motifs";
@@ -18,6 +18,8 @@ export interface DetailRefs {
   rows: Map<number, HTMLElement>;
   panels: Map<number, HTMLElement>;
   cols: Map<number, HTMLElement>;
+  /** Book `i`'s page (and the pages either side) filled in at once: it is about to be read (set by the stream). */
+  want?: (i: number) => void;
 }
 
 export function createDetailRefs(): DetailRefs {
@@ -53,6 +55,34 @@ export const DetailStream = memo(function DetailStream({
   /** The book the page was opened at: its title is the page's heading (h1) and its artwork the first thing to load. */
   lead?: number | null;
 }) {
+  // Every book's sheet is there from the start (holding a place of about its height); what is on it is filled in a page
+  // at a time between frames, from the book being read outward. All 62 at once (~10k elements) froze a slow phone for
+  // seconds. A page about to be read (a book opened, or picked from the title strip) is filled there and then, with
+  // the pages either side.
+  const [filled, setFilled] = useState<ReadonlySet<number>>(() => around(new Set(), order, lead ?? only));
+  const focus = useRef(lead ?? only);
+  useEffect(
+    () =>
+      offer(refs, (i) => {
+        focus.current = i;
+        setFilled((f) => around(f, order, i));
+      }),
+    [refs, order],
+  );
+  useEffect(() => {
+    // (Not while a single page is shown: the others' would all come in at once with the rest of the stream.)
+    const next = only === null ? nearest(order, filled, focus.current) : undefined;
+    if (next === undefined) return;
+    const fill = () => setFilled((f) => new Set(f).add(next));
+    if (typeof window.requestIdleCallback !== "function") {
+      const t = window.setTimeout(fill, 16);
+      return () => window.clearTimeout(t);
+    }
+    // Only when there is time to spare: a page about to be read is filled at once anyway (`want`).
+    const id = window.requestIdleCallback(fill);
+    return () => window.cancelIdleCallback(id);
+  }, [filled, order, only]);
+
   return (
     <div data-detail-stream>
       {order.map((i, slot) => (only !== null && i !== only ? null : (
@@ -65,11 +95,42 @@ export const DetailStream = memo(function DetailStream({
           backdrop={backdrops[i] ?? null}
           refs={refs}
           lead={i === lead}
+          far={i !== lead && i !== only}
+          body={filled.has(i)}
         />
       )))}
     </div>
   );
 });
+
+/** `refs.want` is `want` until the returned clean-up runs. */
+function offer(refs: DetailRefs, want: (i: number) => void) {
+  refs.want = want;
+  return () => {
+    if (refs.want === want) refs.want = undefined;
+  };
+}
+
+/** `f` with book `i`'s page and those either side of it in the stream's `order`. */
+function around(f: ReadonlySet<number>, order: number[], i: number | null): ReadonlySet<number> {
+  const at = i === null ? -1 : order.indexOf(i);
+  if (at < 0) return f;
+  const add = [order[at - 1], order[at], order[at + 1]].filter((k): k is number => k !== undefined && !f.has(k));
+  if (!add.length) return f;
+  const out = new Set(f);
+  for (const k of add) out.add(k);
+  return out;
+}
+
+/** The page nearest book `focus` in the stream not filled in yet. */
+function nearest(order: number[], f: ReadonlySet<number>, focus: number | null): number | undefined {
+  if (f.size >= order.length) return undefined;
+  const at = Math.max(0, focus === null ? 0 : order.indexOf(focus));
+  for (let d = 0; d < order.length; d++) {
+    for (const k of [order[at + d], order[at - d]]) if (k !== undefined && !f.has(k)) return k;
+  }
+  return undefined;
+}
 
 /** The store's paper line without its binding clause ("Bìa mềm, giấy ivory; …" → "Giấy ivory; …"): San Hô's editions are hardcovers. */
 function paperOnly(materials: string | null) {
@@ -137,6 +198,8 @@ const DetailArticle = memo(function DetailArticle({
   backdrop,
   refs,
   lead = false,
+  far = false,
+  body = true,
 }: {
   book: Book;
   index: number;
@@ -145,7 +208,15 @@ const DetailArticle = memo(function DetailArticle({
   backdrop: RemoteImage | null;
   refs: DetailRefs;
   lead?: boolean;
+  /**
+   * Mounted away from the book being read: skipped (not styled, laid out or painted) until the stage brings it near
+   * (it removes `data-far` as the page comes within reach). Fixed at mount, so a later render never puts it back.
+   */
+  far?: boolean;
+  /** What is on the page; without it, the bare sheet holding the page's place (see DetailStream). */
+  body?: boolean;
 }) {
+  const [farAtMount] = useState(far);
   const d = book.detail;
   const specs: Array<[string, string | null]> = [
     [copy.detail.size, book.dims.exact ? `${fmtCm(book.dims.w)} × ${fmtCm(book.dims.h)} cm` : null],
@@ -171,146 +242,152 @@ const DetailArticle = memo(function DetailArticle({
       ref={keep(refs.articles, index)}
       id={`sach-${book.slug}`}
       data-detail-article={index}
+      data-far={farAtMount ? "" : undefined}
+      data-empty={body ? undefined : ""}
       aria-label={book.title}
       className="detail-article relative"
       style={{ backgroundColor: "var(--article-bg, var(--surface))" }}
     >
-      <div ref={keep(refs.rows, index)} className="detail-row relative flex flex-col min-[900px]:flex-row">
-        {/* Artwork panel: sticks under the title strip while the copy scrolls by. */}
-        {/* Above the copy: while it opens from the tour, the artwork narrows over the copy and uncovers it. */}
-        <div className="detail-left relative z-[1] min-[900px]:w-[60%]">
-          <div className="detail-sticky">
-            <figure
-              ref={keep(refs.panels, index)}
-              data-detail-panel={index}
-              className="detail-panel relative mx-2 overflow-hidden rounded-[10px] md:ml-4 md:mr-0"
-            >
-              <PanelArt backdrop={backdrop} label={`[ ${slot + 1}/${count} · ${book.title} ]`} lead={lead} motif={motif} />
-            </figure>
-          </div>
-        </div>
-
-        {/* The copy. */}
-        <div ref={keep(refs.cols, index)} data-detail-col={index} className="dcol relative px-4 pb-24 min-[900px]:w-[40%] min-[900px]:pl-6">
-          <Item i={step++}>
-            <Rule />
-            <Label>{copy.detail.manuscript}</Label>
-          </Item>
-          <Item i={step++}>
-            {lead ? <h1 className="detail-title t-display">{book.title}</h1> : <h2 className="detail-title t-display">{book.title}</h2>}
-            {book.subtitle && <p className="detail-subtitle">{book.subtitle}</p>}
-          </Item>
-          <Item i={step++}>
-            {book.author && (
-              <p className="detail-author">
-                + <span className="italic">{book.author}</span> +
-              </p>
-            )}
-            {book.translator && (
-              <p className="t-label mt-2 pl-3.5 text-[11px] text-ink-soft">
-                {copy.detail.translator}: {upper(book.translator)}
-              </p>
-            )}
-          </Item>
-          <Item i={step++} className="mt-5">
-            {/* Its shelf, with the shelf's creature (the coral and every shelf, for a book on none). */}
-            <PageLink href={shelf ? shelfPath(shelf.slug) : SHELVES_PATH} className="shelf-chip">
-              <MotifMark motif={motif} />
-              {shelf ? shelf.title : copy.detail.allShelves}
-            </PageLink>
-          </Item>
-
-          <Item i={step++} className="mt-14" intro>
-            <Rule />
-            <Label>{copy.detail.description}</Label>
-          </Item>
-          {d.description.map((p, k) => (
-            <Item key={k} i={step++} intro>
-              <p className="detail-body indent-[1.5em]">{p}</p>
-            </Item>
-          ))}
-
-          <Item i={step++} className="mt-6">
-            <BuyRows book={book} index={index} />
-          </Item>
-
-          {d.highlights.length > 0 && (
-            <Item i={step++} className="mt-14">
-              <Rule />
-              <Label>{copy.detail.highlights}</Label>
-              <ul className="detail-list">
-                {d.highlights.map((h, k) => (
-                  <li key={k}>{h}</li>
-                ))}
-              </ul>
-            </Item>
-          )}
-
-          {/* About the author (Stripe Press), with the talks, podcasts and articles about the book. */}
-          {(d.aboutAuthor.length > 0 || book.links.length > 0) && (
-            <Item i={step++} className="mt-14">
-              <Rule />
-              <Label>{d.aboutAuthor.length > 0 ? copy.detail.aboutAuthor : copy.detail.links}</Label>
-              {d.aboutAuthor.map((p, k) => (
-                <p key={k} className="detail-body indent-[1.5em]">
-                  {p}
-                </p>
-              ))}
-              <BookLinks links={book.links} />
-            </Item>
-          )}
-
-          {d.audience.length > 0 && (
-            <Item i={step++} className="mt-14">
-              <Rule />
-              <Label>{copy.detail.audience}</Label>
-              <ul className="detail-list">
-                {d.audience.map((a, k) => (
-                  <li key={k}>{a}</li>
-                ))}
-              </ul>
-            </Item>
-          )}
-        </div>
-      </div>
-
-      {/* Full width: quotations, then the colophon, with the book's creature running off the corner as on an endpaper. */}
-      <div className="detail-wide px-2 md:px-4">
-        <div className="detail-motif" aria-hidden>
-          <MotifMark motif={motif} grow />
-        </div>
-        {d.quotes.length > 0 && (
-          <section className="pt-24 min-[900px]:pt-32">
-            <Rule />
-            <Label>{copy.detail.quotes}</Label>
-            <div className="min-[900px]:columns-2 min-[900px]:gap-10">
-              {d.quotes.map((q, k) => (
-                <figure key={k} className="break-inside-avoid pb-3">
-                  <div aria-hidden className="detail-quote-mark">“</div>
-                  {q.by && <figcaption className="detail-quote-name">{q.by.split(",")[0]}</figcaption>}
-                  <blockquote className="detail-quote">{q.text}</blockquote>
-                  {q.by && q.by.includes(",") && <div className="detail-quote-role">{q.by.split(",").slice(1).join(",").trim()}</div>}
-                  <Rule dashed />
+      {body && (
+        <>
+          <div ref={keep(refs.rows, index)} className="detail-row relative flex flex-col min-[900px]:flex-row">
+            {/* Artwork panel: sticks under the title strip while the copy scrolls by. */}
+            {/* Above the copy: while it opens from the tour, the artwork narrows over the copy and uncovers it. */}
+            <div className="detail-left relative z-[1] min-[900px]:w-[60%]">
+              <div className="detail-sticky">
+                <figure
+                  ref={keep(refs.panels, index)}
+                  data-detail-panel={index}
+                  className="detail-panel relative mx-2 overflow-hidden rounded-[10px] md:ml-4 md:mr-0"
+                >
+                  <PanelArt backdrop={backdrop} label={`[ ${slot + 1}/${count} · ${book.title} ]`} lead={lead} motif={motif} />
                 </figure>
-              ))}
+              </div>
             </div>
-          </section>
-        )}
 
-        <section className="pb-28 pt-24 min-[900px]:pt-32">
-          <Rule />
-          <Label>{copy.detail.colophon}</Label>
-          <div className="mt-6 grid gap-10 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,40%)]">
-            <div>
-              <SpecGroup label={copy.detail.specs} rows={specs} />
-              {materials.length > 0 && <SpecGroup label={copy.detail.materials} rows={materials.map((m) => [null, m])} />}
-              <SpecGroup label={copy.detail.edition} rows={edition} />
-              {d.gift && <SpecGroup label={copy.detail.gift} rows={[[null, d.gift]]} />}
+            {/* The copy. */}
+            <div ref={keep(refs.cols, index)} data-detail-col={index} className="dcol relative px-4 pb-24 min-[900px]:w-[40%] min-[900px]:pl-6">
+              <Item i={step++}>
+                <Rule />
+                <Label>{copy.detail.manuscript}</Label>
+              </Item>
+              <Item i={step++}>
+                {lead ? <h1 className="detail-title t-display">{book.title}</h1> : <h2 className="detail-title t-display">{book.title}</h2>}
+                {book.subtitle && <p className="detail-subtitle">{book.subtitle}</p>}
+              </Item>
+              <Item i={step++}>
+                {book.author && (
+                  <p className="detail-author">
+                    + <span className="italic">{book.author}</span> +
+                  </p>
+                )}
+                {book.translator && (
+                  <p className="t-label mt-2 pl-3.5 text-[11px] text-ink-soft">
+                    {copy.detail.translator}: {upper(book.translator)}
+                  </p>
+                )}
+              </Item>
+              <Item i={step++} className="mt-5">
+                {/* Its shelf, with the shelf's creature (the coral and every shelf, for a book on none). */}
+                <PageLink href={shelf ? shelfPath(shelf.slug) : SHELVES_PATH} className="shelf-chip">
+                  <MotifMark motif={motif} />
+                  {shelf ? shelf.title : copy.detail.allShelves}
+                </PageLink>
+              </Item>
+
+              <Item i={step++} className="mt-14" intro>
+                <Rule />
+                <Label>{copy.detail.description}</Label>
+              </Item>
+              {d.description.map((p, k) => (
+                <Item key={k} i={step++} intro>
+                  <p className="detail-body indent-[1.5em]">{p}</p>
+                </Item>
+              ))}
+
+              <Item i={step++} className="mt-6">
+                <BuyRows book={book} index={index} />
+              </Item>
+
+              {d.highlights.length > 0 && (
+                <Item i={step++} className="mt-14">
+                  <Rule />
+                  <Label>{copy.detail.highlights}</Label>
+                  <ul className="detail-list">
+                    {d.highlights.map((h, k) => (
+                      <li key={k}>{h}</li>
+                    ))}
+                  </ul>
+                </Item>
+              )}
+
+              {/* About the author (Stripe Press), with the talks, podcasts and articles about the book. */}
+              {(d.aboutAuthor.length > 0 || book.links.length > 0) && (
+                <Item i={step++} className="mt-14">
+                  <Rule />
+                  <Label>{d.aboutAuthor.length > 0 ? copy.detail.aboutAuthor : copy.detail.links}</Label>
+                  {d.aboutAuthor.map((p, k) => (
+                    <p key={k} className="detail-body indent-[1.5em]">
+                      {p}
+                    </p>
+                  ))}
+                  <BookLinks links={book.links} />
+                </Item>
+              )}
+
+              {d.audience.length > 0 && (
+                <Item i={step++} className="mt-14">
+                  <Rule />
+                  <Label>{copy.detail.audience}</Label>
+                  <ul className="detail-list">
+                    {d.audience.map((a, k) => (
+                      <li key={k}>{a}</li>
+                    ))}
+                  </ul>
+                </Item>
+              )}
             </div>
-            {book.gallery.length > 0 && <PhotoGallery book={book} />}
           </div>
-        </section>
-      </div>
+
+          {/* Full width: quotations, then the colophon, with the book's creature running off the corner as on an endpaper. */}
+          <div className="detail-wide px-2 md:px-4">
+            <div className="detail-motif" aria-hidden>
+              <MotifMark motif={motif} grow />
+            </div>
+            {d.quotes.length > 0 && (
+              <section className="pt-24 min-[900px]:pt-32">
+                <Rule />
+                <Label>{copy.detail.quotes}</Label>
+                <div className="min-[900px]:columns-2 min-[900px]:gap-10">
+                  {d.quotes.map((q, k) => (
+                    <figure key={k} className="break-inside-avoid pb-3">
+                      <div aria-hidden className="detail-quote-mark">“</div>
+                      {q.by && <figcaption className="detail-quote-name">{q.by.split(",")[0]}</figcaption>}
+                      <blockquote className="detail-quote">{q.text}</blockquote>
+                      {q.by && q.by.includes(",") && <div className="detail-quote-role">{q.by.split(",").slice(1).join(",").trim()}</div>}
+                      <Rule dashed />
+                    </figure>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="pb-28 pt-24 min-[900px]:pt-32">
+              <Rule />
+              <Label>{copy.detail.colophon}</Label>
+              <div className="mt-6 grid gap-10 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,40%)]">
+                <div>
+                  <SpecGroup label={copy.detail.specs} rows={specs} />
+                  {materials.length > 0 && <SpecGroup label={copy.detail.materials} rows={materials.map((m) => [null, m])} />}
+                  <SpecGroup label={copy.detail.edition} rows={edition} />
+                  {d.gift && <SpecGroup label={copy.detail.gift} rows={[[null, d.gift]]} />}
+                </div>
+                {book.gallery.length > 0 && <PhotoGallery book={book} />}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
     </article>
   );
 });

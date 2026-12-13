@@ -361,20 +361,28 @@ export function afterTransition(): Promise<void> {
   return new Promise((resolve) => run.after.push(resolve));
 }
 
-const VARS = [
-  "--vt-x",
-  "--vt-y",
-  "--vt-cx",
-  "--vt-cy",
-  "--vt-reach",
-  "--vt-d",
-  "--vt-dir",
-  "--vt-fill",
-  "--vt-coral-a",
-  "--vt-coral-b",
-  "--vt-coral-c",
-  "--vt-coral-d",
-];
+let varsSheet: HTMLStyleElement | null = null;
+
+/**
+ * The crossing's numbers (where it starts, how long it takes, its colours), worn only by what reads them: the
+ * transition's pseudo-elements and its overlay. (On <html> itself, a change to them restyles every element on the page,
+ * as any of the root's inherited custom properties does. Chrome restyles the whole page as a crossing starts and as it
+ * ends anyway, with `:active-view-transition` on <html>, so this doesn't shorten those moments: it only keeps the
+ * numbers from adding a whole-page restyle of their own.)
+ */
+function wearVars(vars: Record<string, string> | null) {
+  if (!vars) {
+    if (varsSheet) varsSheet.textContent = "";
+    return;
+  }
+  if (!varsSheet) {
+    varsSheet = document.createElement("style");
+    document.head.append(varsSheet);
+  }
+  varsSheet.textContent = `html::view-transition,.vt-overlay{${Object.entries(vars)
+    .map(([k, v]) => `${k}:${v};`)
+    .join("")}}`;
+}
 
 function nameIt(run: Run, el: Element | null, name: string) {
   if (!(el instanceof HTMLElement || el instanceof SVGElement)) return;
@@ -432,7 +440,7 @@ export function runTransition(plan: TransitionPlan, navigate: () => void) {
   };
   if (plan.fill) vars["--vt-fill"] = plan.fill;
   if (plan.mode === "to-reef" || plan.mode === "from-reef") Object.assign(vars, coralMasks());
-  for (const [k, v] of Object.entries(vars)) html.style.setProperty(k, v);
+  wearVars(vars);
 
   // What the old page lends the new one: the review's picture and title.
   nameIt(run, plan.pic, "vt-review-pic");
@@ -510,7 +518,7 @@ function finish(run: Run) {
     const html = document.documentElement;
     delete html.dataset.vt;
     delete html.dataset.vtHead;
-    for (const k of VARS) html.style.removeProperty(k);
+    wearVars(null);
   }
   const after = run.after;
   run.after = [];

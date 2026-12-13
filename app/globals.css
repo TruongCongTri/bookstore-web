@@ -140,13 +140,11 @@ html {
     --on-endpaper 0.9s ease,
     --endpaper-mark 0.9s ease;
 }
-/* Book pages blend the colours by scroll from one book to the next: no easing behind the scroll meanwhile. */
-html[data-palette-scrub] {
-  transition: none;
-}
-/* A book carried in from a shelf's page: its colours come in while that shelf is still held up, before it flies. */
-html[data-palette-quick] {
-  transition-duration: 0.35s;
+/* On a book's page the page's colours are written (and blended, frame by frame) on every element around the stream
+   of book pages instead of on <html> (see Stage's palette effect): each takes its ink from them, not from <body>'s.
+   No weight, so any colour of an element's own still wins. */
+:where([data-paint]) {
+  color: var(--ink);
 }
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -650,6 +648,30 @@ html.lenis body {
 /* ------------------------------------------------------------------ */
 /* Book detail pages (Stripe Press's book page)                        */
 /* ------------------------------------------------------------------ */
+
+/* Every book's page is in the stream (~10k elements): each is styled, laid out and painted only near the screen,
+   or every colour change restyled them all (60–270 ms a frame). Until a page has been on screen it holds a place
+   of about its usual height, and the stage keeps the page being read still when a place above it turns into the
+   real height. A page the stage hasn't brought near yet (data-far) is skipped outright: shown for the first time,
+   `auto` would style all of it once to decide. Each page wears its own book's colours, written on it by the stage
+   (the page's own, blended between two books as the reader scrolls, are worn around the stream: see [data-paint]). */
+.detail-article {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto calc(64svh + 2650px);
+  color: var(--ink);
+}
+.detail-article[data-far] {
+  content-visibility: hidden;
+}
+/* A sheet whose page isn't filled in yet (DetailStream) holds its place on the screen too. */
+.detail-article[data-empty] {
+  contain: size;
+}
+@media (min-width: 900px) {
+  .detail-article {
+    contain-intrinsic-block-size: auto calc(130svh + 1300px);
+  }
+}
 
 /* The artwork panel sits under the title strip while the copy scrolls by. */
 .detail-panel {
@@ -2517,6 +2539,8 @@ html[data-perf="low"] .motif-mark[data-sway] {
 
 /* The shelf on a reef: a coral behind the row's right end, there while the shelf shows (it would sit over the tour's
    artwork). */
+/* Hidden, its coral isn't styled either (once faded out): a change of the page's colours would restyle it on every
+   frame of the blend. */
 .stage-reef {
   position: absolute;
   inset: 0;
@@ -2524,10 +2548,14 @@ html[data-perf="low"] .motif-mark[data-sway] {
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 1.2s ease;
+  content-visibility: hidden;
+  transition:
+    opacity 1.2s ease,
+    content-visibility 1.2s allow-discrete;
 }
 .stage-reef[data-on] {
   opacity: 1;
+  content-visibility: visible;
 }
 /* Hidden, it holds still (paused where it is, so it doesn't jump as it fades); so does a creature giving way to
    another. */
@@ -2610,6 +2638,12 @@ html[data-perf="low"] .motif-mark[data-sway] {
   background: var(--endpaper);
   color: var(--on-endpaper);
   isolation: isolate;
+}
+/* The page's foot (on a book's page, under every book's page): skipped until it comes near, or each change of the
+   page's colours restyled it (~450 elements), on every frame of a blend between two books. */
+#home-footer {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1000px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3404,6 +3438,11 @@ a.arm-label:hover {
   touch-action: pan-y;
   /* As much of the screen as is left under the page's bar and the label over the shelf. */
   height: clamp(480px, calc(100svh - var(--shelf-head-h, 72px) - 56px), 900px);
+  /* Far from the screen (past where the browser draws ahead, about where the scene is let go), what's in it isn't
+     styled, laid out or painted: on the reef's six shelves, a change that restyles the whole page (a crossing setting
+     off, and again as it ends) left out four of them, a third of its time on a slow phone. Its height is its own, so
+     nothing on the page moves. */
+  content-visibility: auto;
 }
 @media (min-width: 768px) {
   .bookshelf {

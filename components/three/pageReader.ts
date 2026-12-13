@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { drawLeafEdges } from "./canvasTextures";
-import { loadImage, sized } from "./imageTools";
+import { freePicture, loadImage, sized } from "./imageTools";
 import { paintPage, PAPER, type ReaderFace } from "./readerPages";
 
 /*
@@ -724,8 +724,12 @@ export class PageReader {
         const mine = tex;
         loadImage(sized(face.src, w), this.abort.signal)
           .then((img) => {
-            if (this.textures.get(i) !== mine) return;
-            mine.image = paintPage(face, w, h, recto, img);
+            try {
+              if (this.textures.get(i) !== mine) return;
+              mine.image = paintPage(face, w, h, recto, img);
+            } finally {
+              freePicture(img);
+            }
             mine.needsUpdate = true;
             this.version++;
             this.requestDraw();

@@ -1,4 +1,5 @@
 import { drawSanHoMark, getNoiseTile } from "./canvasTextures";
+import { sizeOf, type Picture } from "./imageTools";
 
 /*
  * The pages a book opens to for "Đọc thử" (Stripe Press's look-inside). Where
@@ -381,7 +382,7 @@ function wrapTo(text: string, font: string, max: number) {
  * white takes the paper's tone, or the typeset page), the gutter's shadow on
  * the side of the spine, and a little grain.
  */
-export function paintPage(face: ReaderFace, w: number, h: number, recto: boolean, scan?: HTMLImageElement): HTMLCanvasElement {
+export function paintPage(face: ReaderFace, w: number, h: number, recto: boolean, scan?: Picture): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -390,9 +391,10 @@ export function paintPage(face: ReaderFace, w: number, h: number, recto: boolean
   ctx.fillRect(0, 0, w, h);
   if (face.kind === "scan" && scan) {
     // Fit the scan to the page (cover), then let its white take the paper's tone.
-    const s = Math.max(w / scan.naturalWidth, h / scan.naturalHeight);
-    const dw = scan.naturalWidth * s;
-    const dh = scan.naturalHeight * s;
+    const size = sizeOf(scan);
+    const s = Math.max(w / size.w, h / size.h);
+    const dw = size.w * s;
+    const dh = size.h * s;
     // A little more contrast than the photo has: the print darkens to ink while the paper stays paper, so it
     // holds up once the page is scaled down to the screen.
     ctx.globalCompositeOperation = "multiply";
