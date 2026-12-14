@@ -1689,7 +1689,8 @@ html.lenis body {
 .cat-chip:hover {
   border-color: var(--ink);
 }
-.cat-chip[aria-pressed="true"] {
+.cat-chip[aria-pressed="true"],
+.cat-sort-button[data-on] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--surface);
@@ -1766,6 +1767,15 @@ html.lenis body {
     transform: translateY(-4px) scale(0.97);
   }
 }
+/* The author's or translator's list: under the pill's left edge, and a long one scrolls. */
+.cat-sort-list[data-align="start"] {
+  right: auto;
+  left: 0;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: top left;
+}
 .cat-sort-list li {
   display: flex;
   align-items: center;
@@ -1780,6 +1790,9 @@ html.lenis body {
 }
 .cat-sort-list li[aria-selected="true"] {
   font-weight: 600;
+}
+.cat-sort-list li > span:first-child {
+  flex: 1;
 }
 .cat-sort-list li span:last-child[aria-hidden] {
   font-size: 7px;

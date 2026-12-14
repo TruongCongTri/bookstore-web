@@ -8,7 +8,7 @@ export type FilterBook = Pick<
 
 /**
  * "Tìm sách": what the reader searches and filters the shelf by. It lives in
- * the page's URL (`/?q=cao&the-loai=thieu-nhi&gia=duoi-150k`, and the same on
+ * the page's URL (`/?q=cao&the-loai=thieu-nhi&tac-gia=gabor-mate`, and the same on
  * a shelf's page), so a filtered shelf can be shared, and Back steps through
  * earlier filters.
  */
@@ -20,12 +20,16 @@ export interface ShelfFilter {
   q: string;
   /** A category's slug (`van-hoc`), or null for every category. */
   tag: string | null;
+  /** One of the books' authors, as a slug (`gabor-mate`), or null for any. */
+  author: string | null;
+  /** One of the books' translators, the same way. */
+  translator: string | null;
   stock: Stock;
   price: Price;
   sort: Sort;
 }
 
-export const NO_FILTER: ShelfFilter = { q: "", tag: null, stock: "all", price: "all", sort: "newest" };
+export const NO_FILTER: ShelfFilter = { q: "", tag: null, author: null, translator: null, stock: "all", price: "all", sort: "newest" };
 
 /** Lowercase, accents dropped ("Thư Quán" and "thu quan" both match). */
 export function fold(s: string): string {
@@ -45,7 +49,7 @@ export const tagSlug = (tag: string) =>
 const STOCK_URL: Record<Exclude<Stock, "all">, string> = { inStock: "con-hang", soon: "sap-phat-hanh", soldOut: "het-hang" };
 const PRICE_URL: Record<Exclude<Price, "all">, string> = { low: "duoi-150k", mid: "150k-250k", high: "tren-250k" };
 const SORT_URL: Record<Exclude<Sort, "newest">, string> = { priceUp: "gia-tang", priceDown: "gia-giam", title: "ten" };
-const KEYS = { q: "q", tag: "the-loai", stock: "tinh-trang", price: "gia", sort: "sap-xep" } as const;
+const KEYS = { q: "q", tag: "the-loai", author: "tac-gia", translator: "dich-gia", stock: "tinh-trang", price: "gia", sort: "sap-xep" } as const;
 
 const back = <T extends string>(map: Record<T, string>, v: string | null): T | null =>
   (Object.keys(map) as T[]).find((k) => map[k] === v) ?? null;
@@ -55,6 +59,8 @@ export function filterFromSearch(search: string): ShelfFilter {
   return {
     q: p.get(KEYS.q)?.slice(0, 80) ?? "",
     tag: p.get(KEYS.tag) || null,
+    author: p.get(KEYS.author) || null,
+    translator: p.get(KEYS.translator) || null,
     stock: back(STOCK_URL, p.get(KEYS.stock)) ?? "all",
     price: back(PRICE_URL, p.get(KEYS.price)) ?? "all",
     sort: back(SORT_URL, p.get(KEYS.sort)) ?? "newest",
@@ -67,6 +73,8 @@ export function searchFromFilter(f: ShelfFilter, current: string): string {
   for (const k of Object.values(KEYS)) p.delete(k);
   if (f.q.trim()) p.set(KEYS.q, f.q.trim());
   if (f.tag) p.set(KEYS.tag, f.tag);
+  if (f.author) p.set(KEYS.author, f.author);
+  if (f.translator) p.set(KEYS.translator, f.translator);
   if (f.stock !== "all") p.set(KEYS.stock, STOCK_URL[f.stock]);
   if (f.price !== "all") p.set(KEYS.price, PRICE_URL[f.price]);
   if (f.sort !== "newest") p.set(KEYS.sort, SORT_URL[f.sort]);
@@ -75,12 +83,40 @@ export function searchFromFilter(f: ShelfFilter, current: string): string {
 }
 
 export const sameFilter = (a: ShelfFilter, b: ShelfFilter) =>
-  a.q === b.q && a.tag === b.tag && a.stock === b.stock && a.price === b.price && a.sort === b.sort;
+  a.q === b.q && a.tag === b.tag && a.author === b.author && a.translator === b.translator && a.stock === b.stock && a.price === b.price && a.sort === b.sort;
 
 /** Anything narrowing or reordering the shelf. */
 export const isFiltered = (f: ShelfFilter) => !sameFilter({ ...f, q: f.q.trim() }, NO_FILTER);
 
 export const stockOf = (b: FilterBook): Exclude<Stock, "all"> => (b.comingSoon ? "soon" : b.inStock ? "inStock" : "soldOut");
+/** Who wrote or translated a book, one name each ("Chris Hadfield, Kate Fillion" is two). */
+export const namesOf = (who: string | null): string[] =>
+  who
+    ? who
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean)
+    : [];
+
+const hasName = (who: string | null, slug: string) => namesOf(who).some((n) => tagSlug(n) === slug);
+
+/**
+ * The authors (or translators) among these books, the most books first, then by name: each name with its slug (for
+ * the URL) and how many of the books it's on.
+ */
+export function peopleOf(books: readonly FilterBook[], key: "author" | "translator"): { name: string; slug: string; n: number }[] {
+  const by = new Map<string, { name: string; slug: string; n: number }>();
+  for (const b of books) {
+    for (const name of namesOf(b[key])) {
+      const slug = tagSlug(name);
+      const had = by.get(slug);
+      if (had) had.n++;
+      else by.set(slug, { name, slug, n: 1 });
+    }
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "vi"));
+}
+
 export const priceOf = (b: FilterBook): Exclude<Price, "all"> => (b.price < 150000 ? "low" : b.price <= 250000 ? "mid" : "high");
 
 /** English words for the shelf's kinds of book, so "children" or "fiction" finds them too. */
@@ -135,12 +171,14 @@ export function matchBooks(books: readonly FilterBook[], order: readonly number[
     return (
       words.every((w) => textOf(b).includes(` ${w}`)) &&
       (!f.tag || tagSlug(b.tag) === f.tag) &&
+      (!f.author || hasName(b.author, f.author)) &&
+      (!f.translator || hasName(b.translator, f.translator)) &&
       (f.stock === "all" || stockOf(b) === f.stock) &&
       (f.price === "all" || priceOf(b) === f.price)
     );
   });
   const by: Record<Sort, ((a: number, b: number) => number) | null> = {
-    newest: f.q.trim() || f.tag || f.stock !== "all" || f.price !== "all" ? (a, b) => books[b].id - books[a].id : null,
+    newest: f.q.trim() || f.tag || f.author || f.translator || f.stock !== "all" || f.price !== "all" ? (a, b) => books[b].id - books[a].id : null,
     priceUp: (a, b) => books[a].price - books[b].price,
     priceDown: (a, b) => books[b].price - books[a].price,
     title: (a, b) => books[a].title.localeCompare(books[b].title, "vi"),

@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { isFiltered, NO_FILTER, tagSlug, type FilterBook, type Price, type ShelfFilter, type Sort, type Stock } from "@/lib/catalogFilter";
+import { isFiltered, NO_FILTER, peopleOf, tagSlug, type FilterBook, type Price, type ShelfFilter, type Sort, type Stock } from "@/lib/catalogFilter";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
 
 /**
  * "Tìm sách"'s controls, for any set of books: search (the title in
  * Vietnamese or English, the author, the translator), category (when the
- * books are of more than one), stock and price, the sort, and how many books
+ * books are of more than one), author and translator (a list to pick one
+ * from), stock and price, the sort, and how many books
  * are left. The caller keeps the filter, and the URL with it: every change
  * comes back through `onChange`, the search box's a moment after the last
  * key ("replace", so the URL doesn't gain an entry per letter).
@@ -64,6 +65,9 @@ export function ShelfFilters({
     return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "vi"));
   }, [books]);
 
+  const authors = useMemo(() => peopleOf(books, "author"), [books]);
+  const translators = useMemo(() => peopleOf(books, "translator"), [books]);
+
   const none = filtered && matches === 0;
 
   return (
@@ -109,6 +113,19 @@ export function ShelfFilters({
         </div>
       )}
 
+      {authors.length > 0 && (
+        <PersonRow label={copy.catalog.author} people={authors} value={filter.author} total={books.length} onChange={(author) => onChange({ author }, "push")} />
+      )}
+      {translators.length > 0 && (
+        <PersonRow
+          label={copy.catalog.translator}
+          people={translators}
+          value={filter.translator}
+          total={books.length}
+          onChange={(translator) => onChange({ translator }, "push")}
+        />
+      )}
+
       <div className="cat-row" role="group" aria-label={copy.catalog.stock}>
         <span className="cat-key">[ {upper(copy.catalog.stock)} ]</span>
         <div className="cat-chips">
@@ -145,7 +162,12 @@ export function ShelfFilters({
           )}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <SortMenu value={filter.sort} onChange={(sort) => onChange({ sort }, "push")} />
+          <PickMenu
+            label={copy.catalog.sort}
+            options={(Object.keys(copy.catalog.sorts) as Sort[]).map((k) => ({ key: k, label: copy.catalog.sorts[k] }))}
+            value={filter.sort}
+            onChange={(sort) => onChange({ sort }, "push")}
+          />
           <button type="submit" className="cat-chip cat-go" disabled={none}>
             {upper(copy.catalog.show)} ↑
           </button>
@@ -164,14 +186,60 @@ function Chip({ on, onClick, label, n }: { on: boolean; onClick: () => void; lab
   );
 }
 
+/** "Tác giả" / "Dịch giả": one of the books' people, picked from a list ("Tất cả" for any). */
+function PersonRow({
+  label,
+  people,
+  value,
+  total,
+  onChange,
+}: {
+  label: string;
+  people: { name: string; slug: string; n: number }[];
+  value: string | null;
+  total: number;
+  onChange: (slug: string | null) => void;
+}) {
+  const options = [{ key: "", label: copy.catalog.all, n: total }, ...people.map((p) => ({ key: p.slug, label: p.name, n: p.n }))];
+  // A name in the address that isn't among these books still shows as picked.
+  if (value && !people.some((p) => p.slug === value)) options.push({ key: value, label: value, n: 0 });
+  return (
+    <div className="cat-row" role="group" aria-label={label}>
+      <span className="cat-key">[ {upper(label)} ]</span>
+      <div className="cat-chips">
+        <PickMenu label={label} hideLabel align="start" on={!!value} options={options} value={value ?? ""} onChange={(k) => onChange(k || null)} />
+      </div>
+    </div>
+  );
+}
+
 /**
- * The sort menu: a pill like the filters that opens a list below it. Keyboard:
+ * A pill like the filters that opens a list below it (the sort, a book's author or translator). Keyboard:
  * Enter/Space/↓ opens, ↑/↓ move, Home/End jump, Enter picks, Esc or Tab closes.
  */
-function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => void }) {
-  const keys = Object.keys(copy.catalog.sorts) as Sort[];
+function PickMenu<K extends string>({
+  label,
+  hideLabel = false,
+  align = "end",
+  on = false,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  /** The row already says what it is: the label is for screen readers only. */
+  hideLabel?: boolean;
+  /** Which edge of the pill the list lines up with. */
+  align?: "start" | "end";
+  /** Narrowing the books (a name picked): filled, as a chosen chip is. */
+  on?: boolean;
+  options: { key: K; label: string; n?: number }[];
+  value: K;
+  onChange: (key: K) => void;
+}) {
+  const keys = options.map((o) => o.key);
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(() => keys.indexOf(value));
+  const [active, setActive] = useState(() => Math.max(0, keys.indexOf(value)));
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -179,10 +247,11 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
   const id = useId();
   const labelId = `${id}-label`;
   const buttonId = `${id}-button`;
-  const optionId = (k: Sort) => `${id}-${k}`;
+  const optionId = (i: number) => `${id}-${i}`;
+  const current = options.find((o) => o.key === value) ?? options[0];
 
   const show = (at: number) => {
-    setActive(at);
+    setActive(Math.max(0, at));
     setOpen(true);
     requestAnimationFrame(() => listRef.current?.focus());
   };
@@ -190,7 +259,7 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
     setOpen(false);
     if (refocus) buttonRef.current?.focus();
   };
-  const pick = (k: Sort) => {
+  const pick = (k: K) => {
     onChange(k);
     close();
   };
@@ -204,6 +273,11 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
     window.addEventListener("pointerdown", onDown);
     return () => window.removeEventListener("pointerdown", onDown);
   }, [open]);
+
+  // A long list scrolls: the option the keys are on stays in sight.
+  useEffect(() => {
+    if (open) listRef.current?.querySelector<HTMLElement>("[data-active]")?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
 
   const onListKey = (e: React.KeyboardEvent) => {
     const last = keys.length - 1;
@@ -227,13 +301,14 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
 
   return (
     <div ref={rootRef} className="cat-sort" data-open={open ? "" : undefined}>
-      <span className="t-label text-[11px]" id={labelId}>
-        {upper(copy.catalog.sort)}:
+      <span className={hideLabel ? "sr-only" : "t-label text-[11px]"} id={labelId}>
+        {upper(label)}:
       </span>
       <button
         ref={buttonRef}
         type="button"
         className="cat-chip cat-sort-button"
+        data-on={on ? "" : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-labelledby={`${labelId} ${buttonId}`}
@@ -246,7 +321,7 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
           }
         }}
       >
-        {upper(copy.catalog.sorts[value])}
+        {upper(current.label)}
         <svg viewBox="0 0 10 6" aria-hidden className="cat-sort-caret">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.2" />
         </svg>
@@ -257,22 +332,26 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (sort: Sort) => 
           role="listbox"
           tabIndex={-1}
           aria-labelledby={labelId}
-          aria-activedescendant={optionId(keys[active])}
+          aria-activedescendant={optionId(active)}
           className="cat-sort-list"
+          data-align={align}
+          // The page's smooth scrolling leaves a long list's own scroll alone.
+          data-lenis-prevent
           onKeyDown={onListKey}
         >
-          {keys.map((k, i) => (
+          {options.map((o, i) => (
             <li
-              key={k}
-              id={optionId(k)}
+              key={o.key}
+              id={optionId(i)}
               role="option"
-              aria-selected={k === value}
+              aria-selected={o.key === value}
               data-active={i === active ? "" : undefined}
               onPointerEnter={() => setActive(i)}
-              onClick={() => pick(k)}
+              onClick={() => pick(o.key)}
             >
-              <span>{upper(copy.catalog.sorts[k])}</span>
-              {k === value && <span aria-hidden>●</span>}
+              <span>{upper(o.label)}</span>
+              {o.n !== undefined && <span className="cat-chip-n">{o.n}</span>}
+              {o.key === value && <span aria-hidden>●</span>}
             </li>
           ))}
         </ul>
