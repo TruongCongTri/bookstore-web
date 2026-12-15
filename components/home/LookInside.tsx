@@ -5,7 +5,11 @@ import { useCallback, useEffect, useRef } from "react";
 import gsap from "gsap";
 import { copy } from "@/lib/copy";
 import { formatPrice, upper } from "@/lib/format";
+import { useQuery } from "@/components/providers/Query";
+import { useSiteData } from "@/components/providers/SiteData";
+import { bookDetailQuery } from "@/lib/api/browser";
 import type { Book, RemoteImage } from "@/lib/sanho/types";
+import { hostOf } from "@/lib/site";
 import { useLenis } from "./SmoothScroll";
 import { useHome, useHomeStore } from "./store";
 
@@ -42,7 +46,10 @@ function Page({ img, title, index }: { img: RemoteImage; title: string; index: n
 function Sheet({ book, onClose }: { book: Book; onClose: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const pages = [book.cover, ...book.gallery];
+  const { site } = useSiteData();
+  // The store's photos of the book come with its detail (fetched now if they aren't here yet).
+  const detail = useQuery(bookDetailQuery(book.id)).data;
+  const pages = [book.cover, ...(detail?.gallery ?? [])];
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -130,12 +137,12 @@ function Sheet({ book, onClose }: { book: Book; onClose: () => void }) {
             <Spec label="Giá" value={formatPrice(book.price)} />
           </dl>
           <a
-            href={book.permalink}
+            href={detail?.permalink ?? site.storeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="pill mt-6 text-ink [--pill-hover-ink:var(--surface)]"
           >
-            <span>+ Mua tại sanhobooks.com +</span>
+            <span>+ Mua tại {hostOf(site.storeUrl)} +</span>
           </a>
         </div>
       </div>

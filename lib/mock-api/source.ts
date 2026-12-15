@@ -1,29 +1,50 @@
 import { cacheLife, cacheTag } from "next/cache";
-import { BOOK_DESIGNS, checkDesign } from "./designs";
-import { pickHighlights } from "./highlights";
-import { ENGLISH_TITLES } from "./englishTitles";
-import { BOOK_LINKS } from "./links";
-import { shelfOf } from "./shelves";
-import { htmlToText, isSingleBook, normalizeProduct, slugify, type RawPost, type RawProduct } from "./normalize";
-import { categoriesOf, normalizeBlogPost, NOT_BLOG } from "./postBody";
-import type { BlogPost, Book, BookLink, FeaturedEntry, HomeData, Post, RemoteImage } from "./types";
+import type { BookLink, ImageAsset } from "@/lib/api/contracts";
+import { TAGS } from "@/lib/api/cache";
+import { backoff } from "@/lib/api/errors";
+import type { BlogRecord, ProductRecord } from "./records";
+import { BOOK_DESIGNS, checkDesign } from "./seeds/designs";
+import { ENGLISH_TITLES } from "./seeds/englishTitles";
+import { BOOK_LINKS } from "./seeds/links";
+import { shelfOf } from "./seeds/shelves";
+import { htmlToText, isSingleBook, normalizeProduct, slugify, type RawPost, type RawProduct } from "./woo/normalize";
+import { categoriesOf, normalizeBlogPost, NOT_BLOG } from "./woo/postBody";
+
+/*
+ * The stand-in backend's data: the public sanhobooks.com store (WooCommerce
+ * Store API, WordPress REST API), read and cleaned up, with the seed tables
+ * (seeds/) applied. A real backend would have these in its database; here
+ * they are cached for a few minutes, and the webhook's tags expire them.
+ */
 
 const ORIGIN = "https://sanhobooks.com";
 
+/** Tries at one address: the store limits how often it is read (429), and a build reads it from many workers at once. */
+const TRIES = 3;
+
 async function getJson<T>(path: string): Promise<{ data: T; totalPages: number }> {
-  const res = await fetch(`${ORIGIN}${path}`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`San Hô API responded ${res.status} for ${path}`);
-  return { data: (await res.json()) as T, totalPages: Number(res.headers.get("x-wp-totalpages") ?? 1) };
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${ORIGIN}${path}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) return { data: (await res.json()) as T, totalPages: Number(res.headers.get("x-wp-totalpages") ?? 1) };
+    // Asked to wait (too many reads, or busy): waited out, as `Retry-After` says, else backing off with jitter.
+    if ((res.status === 429 || res.status === 503) && attempt < TRIES) {
+      await res.body?.cancel();
+      await new Promise((r) => setTimeout(r, backoff(attempt, res.headers.get("retry-after"), 1000, 8000)));
+      continue;
+    }
+    throw new Error(`sanhobooks.com responded ${res.status} for ${path}`);
+  }
 }
 
-/** Every single (non-bundle) book in the store, newest first. */
-export async function getBooks(): Promise<Book[]> {
+/** Every single (non-bundle) book in the store, newest first, with its design, English title, shelf and links. */
+export async function loadProducts(): Promise<ProductRecord[]> {
   "use cache";
-  cacheLife("hours");
-  cacheTag("sanho-books");
+  // Short, as prices and stock may change any minute (each resource's own cache is set in lib/data).
+  cacheLife("offers");
+  cacheTag(TAGS.books, TAGS.offers, TAGS.designs, TAGS.details, TAGS.shelves, TAGS.featured);
 
   const query = "per_page=100&orderby=date&order=desc";
   const first = await getJson<RawProduct[]>(`/wp-json/wc/store/v1/products?${query}&page=1`);
@@ -38,8 +59,13 @@ export async function getBooks(): Promise<Book[]> {
     .map(withDesign)
     .map((b) => ({ ...b, englishTitle: ENGLISH_TITLES[b.id] ?? null, shelf: shelfOf(b) }));
   uniqueSlugs(books, raws);
+  for (const id of Object.keys(BOOK_DESIGNS)) {
+    if (!books.some((b) => b.id === Number(id))) {
+      console.warn(`lib/mock-api/seeds/designs.ts: no single book with product id ${id} in the store (not published yet, or a bundle?).`);
+    }
+  }
   // Articles are a nice-to-have: without them the books still have their curated links.
-  const articles = await getArticles().catch(() => [] as Article[]);
+  const articles = await loadArticles().catch(() => [] as Article[]);
   return books.map((b) => ({ ...b, links: linksFor(b, articles) }));
 }
 
@@ -48,7 +74,7 @@ export async function getBooks(): Promise<Book[]> {
  * editions) keep apart by the older one (lower id) keeping the plain slug
  * and the other taking the note in its product name, e.g. "(Bìa dẻo)".
  */
-function uniqueSlugs(books: Book[], raws: RawProduct[]) {
+function uniqueSlugs(books: ProductRecord[], raws: RawProduct[]) {
   const taken = new Set<string>();
   const byAge = books.map((b, i) => ({ b, raw: raws[i] })).sort((x, y) => x.b.id - y.b.id);
   for (const { b, raw } of byAge) {
@@ -79,10 +105,10 @@ const KIND_ORDER: BookLink["kind"][] = ["event", "podcast", "video", "review", "
 const CITIES = ["Hà Nội", "TP. Hồ Chí Minh", "TP.HCM", "Hồ Chí Minh", "Đà Nẵng", "Huế"];
 
 /** San Hô's events, reviews and news posts (not its policy pages). */
-async function getArticles(): Promise<Article[]> {
+async function loadArticles(): Promise<Article[]> {
   "use cache";
-  cacheLife("hours");
-  cacheTag("sanho-posts");
+  cacheLife("catalog");
+  cacheTag(TAGS.posts);
 
   const [{ data: cats }, { data: posts }] = await Promise.all([
     getJson<Array<{ id: number; slug: string }>>("/wp-json/wp/v2/categories?per_page=100&_fields=id,slug"),
@@ -116,7 +142,7 @@ async function getArticles(): Promise<Article[]> {
  * title of two words or more, matched whole) or link to its product page;
  * events first, newest first within a kind, at most six.
  */
-function linksFor(book: Book, articles: Article[]): BookLink[] {
+function linksFor(book: ProductRecord, articles: Article[]): BookLink[] {
   const named = book.slug.includes("-") && book.slug.length >= 8;
   const matched = articles
     .filter((a) => (named && a.words.includes(`-${book.slug}-`)) || a.html.includes(`/${book.storeSlug}`))
@@ -127,33 +153,28 @@ function linksFor(book: Book, articles: Article[]): BookLink[] {
 }
 
 /** An image given by path or URL, used as is at every size. */
-function artImage(src: string, alt: string): RemoteImage {
+export function artImage(src: string, alt: string): ImageAsset {
   return { src, width: 0, height: 0, alt, sm: src, lg: src };
 }
 
-/** Applies the book's entry in `designs.ts`: its printed size and artwork, and the design itself. */
-function withDesign(book: Book): Book {
+/** Applies the book's entry in `seeds/designs.ts`: its printed size, and the design itself. */
+function withDesign(book: ProductRecord): ProductRecord {
   const entry = BOOK_DESIGNS[book.id];
   if (!entry) return book;
   const design = checkDesign(book.id, entry);
-  const { size, art } = design;
-  return {
-    ...book,
-    design,
-    dims: size ? { w: size.width, h: size.height, t: size.spine, exact: true } : book.dims,
-    back: art?.back ? artImage(art.back, `${book.title} — bìa sau`) : book.back,
-  };
+  const { size } = design;
+  return { ...book, design, dims: size ? { w: size.width, h: size.height, t: size.spine, exact: true } : book.dims };
 }
 
 /**
  * The San Hô blog, newest first: its reviews ("Điểm sách"), news and events,
- * each whole (its body as blocks: lib/sanho/postBody.ts) — not the shop's
- * policies or its job posts, which are posts there too.
+ * each whole (its body as blocks: woo/postBody.ts) — not the shop's policies
+ * or its job posts, which are posts there too.
  */
-export async function getBlog(): Promise<BlogPost[]> {
+export async function loadBlog(): Promise<BlogRecord[]> {
   "use cache";
-  cacheLife("hours");
-  cacheTag("sanho-posts");
+  cacheLife("catalog");
+  cacheTag(TAGS.posts);
 
   const query = "per_page=100&orderby=date&order=desc&_embed=wp:featuredmedia,wp:term&_fields=id,date,modified,slug,link,title,excerpt,content,_links,_embedded";
   const first = await getJson<RawPost[]>(`/wp-json/wp/v2/posts?${query}&page=1`);
@@ -164,46 +185,4 @@ export async function getBlog(): Promise<BlogPost[]> {
     .flat()
     .filter((p) => !categoriesOf(p).some((c) => NOT_BLOG.has(c)))
     .map(normalizeBlogPost);
-}
-
-/** Latest blog posts ("Điểm sách" reviews and news), without their bodies: the home page's reel. */
-export async function getPosts(): Promise<Post[]> {
-  const blog = await getBlog();
-  return blog.slice(0, 6).map(({ id, slug, title, excerpt, date, link, category, image }) => ({ id, slug, title, excerpt, date, link, category, image }));
-}
-
-/** The featured book's backdrop: the design's pick, else the first landscape gallery image. */
-function pickBackdrop(book: Book): RemoteImage;
-function pickBackdrop(book: Book, coverFallback: false): RemoteImage | null;
-function pickBackdrop(book: Book, coverFallback = true): RemoteImage | null {
-  const pick = book.design.backdrop;
-  const picked = pick ? book.gallery.find((img) => img.src.includes(pick)) : undefined;
-  const landscape = book.gallery.find((img) => img.width > 0 && img.width > img.height * 1.15);
-  return picked ?? landscape ?? book.gallery[0] ?? (coverFallback ? book.cover : null);
-}
-
-/**
- * Data for the home page. The featured books — those highlighted in
- * `highlights.ts`, one for each shelf's section of the tour — come first on
- * the shelf so the scroll tour can hand off to it seamlessly.
- */
-export async function getHomeData(): Promise<HomeData> {
-  // Posts are a nice-to-have; a failure there shouldn't take the page down
-  // (and since the cached function threw, the failure itself isn't cached).
-  const [all, posts] = await Promise.all([getBooks(), getPosts().catch(() => [] as Post[])]);
-
-  for (const id of Object.keys(BOOK_DESIGNS)) {
-    if (!all.some((b) => b.id === Number(id))) {
-      console.warn(`lib/sanho/designs.ts: no single book with product id ${id} in the store (not published yet, or a bundle?).`);
-    }
-  }
-
-  const highlights = pickHighlights(all);
-  const featuredIds = new Set(highlights.map((h) => h.book.id));
-  const books = [...highlights.map((h) => h.book), ...all.filter((b) => !featuredIds.has(b.id))];
-  const featured: FeaturedEntry[] = highlights.map((h, index) => ({ index, shelf: h.shelf, backdrop: pickBackdrop(h.book) }));
-  // Detail pages: the same artwork for featured books, a gallery photo for the rest (none = a plain panel).
-  const backdrops = books.map((b, i) => (i < featured.length ? featured[i].backdrop : pickBackdrop(b, false)));
-
-  return { books, featured, backdrops, posts };
 }

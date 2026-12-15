@@ -2,9 +2,11 @@
 
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { useQueryClient } from "@/components/providers/Query";
+import { bookDetailQuery } from "@/lib/api/browser";
 import { readCart, writeCart } from "@/lib/cartStorage";
 import { clearReturn, peekReturn } from "@/lib/returnTo";
-import type { HomeData } from "@/lib/sanho/types";
+import type { Book, HomeData } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
 import { scopeFromSearch, scopedStream } from "@/lib/shelfScope";
 import { BottomBar } from "./BottomBar";
@@ -82,12 +84,15 @@ function useShelfScope(store: HomeStore, data: HomeData, pathname: string) {
 
 export default function HomeExperience({ data, year, children }: { data: HomeData; year: number; children?: ReactNode }) {
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const [ctx] = useState(() => {
     const featured = data.featured.length;
     const { seed } = shelfOrder(data.books.length, featured);
     // A book URL opens straight on its detail page (rendered on the server too); the cart's over the home page.
     const book = bookFromPath(pathname, data);
     const cartView = isCartPath(pathname);
+    // That page's detail is in the server's HTML and comes with the page (BookDetailSeed): not to be fetched meanwhile.
+    if (book !== null) queryClient.expect(bookDetailQuery(data.books[book].id).queryKey);
     return {
       store: createHomeStore({
         selected: book !== null && book >= featured ? book : seed,
@@ -153,10 +158,11 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
           <Stage data={data} pathname={pathname} />
           <HomeOnly>
             <Catalog books={data.books} featuredCount={data.featured.length} />
-            <Reviews posts={data.posts} />
+            <Reviews posts={data.posts} blog={data.blog} />
           </HomeOnly>
         </main>
         <Footer year={year} />
+        <DetailPrefetch books={data.books} />
         <BottomBar books={data.books} />
         <LookInside books={data.books} />
         <div className="grain" aria-hidden />
@@ -178,4 +184,21 @@ function HomeScrollBar() {
 function HomeOnly({ children }: { children: ReactNode }) {
   const detail = useHome((s) => s.detail);
   return <div hidden={detail}>{children}</div>;
+}
+
+/**
+ * The book in front (and the one pointed at), its detail fetched ahead once it has stayed there a moment: opened, its
+ * page and its pages are there at once.
+ */
+function DetailPrefetch({ books }: { books: Book[] }) {
+  const client = useQueryClient();
+  const current = useHome((s) => s.current);
+  const hovered = useHome((s) => s.hovered);
+  useEffect(() => {
+    const ids = [current, hovered].filter((i) => i >= 0 && i < books.length).map((i) => books[i].id);
+    if (!ids.length) return;
+    const t = window.setTimeout(() => ids.forEach((id) => client.prefetch(bookDetailQuery(id))), 300);
+    return () => window.clearTimeout(t);
+  }, [client, books, current, hovered]);
+  return null;
 }

@@ -9,6 +9,8 @@
  * dùng 2023). Have them reviewed by San Hô's legal adviser before relying on them.
  */
 
+import { SELLER as COMPANY } from "./site";
+
 export interface LegalBlock {
   heading: string;
   /** Paragraphs, then an optional list. */
@@ -26,17 +28,10 @@ export interface LegalPage {
   blocks: LegalBlock[];
 }
 
-/** Last reviewed. */
-export const LEGAL_UPDATED = "05/12/2026";
+/** Last reviewed (`YYYY-MM-DD`). */
+export const LEGAL_UPDATED = "2026-12-05";
 
-export const SELLER = {
-  name: "Công ty Cổ phần Sách và Truyền thông San Hô",
-  taxCode: "0109727869",
-  address: "55 Trương Công Giai, Dịch Vọng, Cầu Giấy, Hà Nội",
-  hotline: "0867 808 670",
-  email: "info@sanhobooks.com",
-  site: "sanhobooks.com",
-};
+const SELLER = { ...COMPANY, address: COMPANY.address.join(", ") };
 
 const contact = `${SELLER.name} — ${SELLER.address}; hotline ${SELLER.hotline}; email ${SELLER.email}.`;
 
@@ -286,5 +281,3 @@ export const LEGAL_PAGES: LegalPage[] = [
     ],
   },
 ];
-
-export const legalPage = (slug: LegalPage["slug"]) => LEGAL_PAGES.find((p) => p.slug === slug)!;

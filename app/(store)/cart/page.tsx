@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
+import { getSiteSettings } from "@/lib/data/site";
 
-export const metadata: Metadata = {
-  title: "Giỏ hàng",
-  description: "Những cuốn sách bạn đã chọn ở San Hô Books.",
-  robots: { index: false, follow: true },
-  alternates: { canonical: "/cart" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await getSiteSettings();
+  return {
+    title: "Giỏ hàng",
+    description: `Những cuốn sách bạn đã chọn ở ${site.name}.`,
+    robots: { index: false, follow: true },
+    alternates: { canonical: "/cart" },
+  };
+}
 
 /**
  * The cart: like the book pages, it is drawn by the shared layout's

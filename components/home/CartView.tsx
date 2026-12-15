@@ -4,24 +4,24 @@ import { PageLink } from "@/components/transitions/PageLink";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cartLines, MAX_QTY, withQty } from "@/lib/cart";
-import { copy, footerLinks, SITE } from "@/lib/copy";
+import { useSiteData } from "@/components/providers/SiteData";
+import { copy } from "@/lib/copy";
 import { formatPrice, upper } from "@/lib/format";
 import type { Book } from "@/lib/sanho/types";
+import { hostOf } from "@/lib/site";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { CoralMark } from "./CoralMark";
 import { useHome, useHomeActions, useHomeStore } from "./store";
 import { QtyMenu } from "./QtyMenu";
 
-type Ship = keyof typeof copy.cartPage.shipping;
 const SHIP_KEY = "sanho-ship";
 
-/** The delivery area chosen last time (only shown once the cart has loaded, so never in the server's HTML). */
-function savedShip(): Ship {
+/** The delivery area chosen last time, by its id (only shown once the cart has loaded, so never in the server's HTML). */
+function savedShip(): string | null {
   try {
-    const saved = typeof localStorage === "undefined" ? null : localStorage.getItem(SHIP_KEY);
-    return saved === "provinces" ? "provinces" : "hanoi";
+    return typeof localStorage === "undefined" ? null : localStorage.getItem(SHIP_KEY);
   } catch {
-    return "hanoi";
+    return null;
   }
 }
 
@@ -54,7 +54,8 @@ export function CartView({
   const cart = useHome((s) => s.cart);
   const ready = useHome((s) => s.cartReady);
   const pick = useHome((s) => s.cartPick);
-  const [ship, setShip] = useState<Ship>(savedShip);
+  const { checkout, site, legal } = useSiteData();
+  const [shipId, setShip] = useState(savedShip);
   const [ask, setAsk] = useState<Ask | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -96,7 +97,9 @@ export function CartView({
   });
   const count = lines.reduce((n, l) => n + l.qty, 0);
   const subtotal = lines.reduce((n, l) => n + l.qty * l.book.price, 0);
-  const fee = copy.cartPage.shipping[ship].fee;
+  // The area chosen (the first, when the one saved is no longer offered), with its fee and how long it takes.
+  const ship = checkout.shipping.find((o) => o.id === shipId) ?? checkout.shipping[0];
+  const fee = ship?.fee ?? 0;
 
   const setQty = (id: number, qty: number) => store.set((s) => ({ cart: withQty(s.cart, id, qty) }));
   // A whole book out of the cart: straight away if it's one copy, else asked first (it stands out of the stack meanwhile).
@@ -115,7 +118,7 @@ export function CartView({
   const asked = ask ? lines.find((l) => l.id === ask.id) : undefined;
   // The book pointed at in the stack (or asked about from there): what can be done to it, by it.
   const picked = lines.find((l) => l.index === (ask?.from === "pile" ? ask.index : pick));
-  const chooseShip = (next: Ship) => {
+  const chooseShip = (next: string) => {
     setShip(next);
     try {
       localStorage.setItem(SHIP_KEY, next);
@@ -198,10 +201,10 @@ export function CartView({
           </ul>
 
           <footer className="cart-foot">
-            {footerLinks.map((l, i) => (
-              <span key={l.href}>
+            {legal.map((l, i) => (
+              <span key={l.slug}>
                 {i > 0 && <span aria-hidden> | </span>}
-                <PageLink href={l.href}>{upper(l.label)}</PageLink>
+                <PageLink href={`/${l.slug}`}>{upper(l.label)}</PageLink>
               </span>
             ))}
           </footer>
@@ -219,23 +222,23 @@ export function CartView({
                     {upper(copy.cartPage.shipTo)}{" "}
                     <label className="cart-ship">
                       <span className="sr-only">{copy.cartPage.shipTo}</span>
-                      <select value={ship} onChange={(e) => chooseShip(e.target.value as Ship)}>
-                        {(Object.keys(copy.cartPage.shipping) as Ship[]).map((k) => (
-                          <option key={k} value={k}>
-                            {upper(copy.cartPage.shipping[k].label)}
+                      <select value={ship?.id ?? ""} onChange={(e) => chooseShip(e.target.value)}>
+                        {checkout.shipping.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {upper(o.label)}
                           </option>
                         ))}
                       </select>
                     </label>
                   </dt>
                   <dd>
-                    <span className="mr-3 opacity-60">{upper(copy.cartPage.shipping[ship].days)}</span>
+                    <span className="mr-3 opacity-60">{upper(ship?.deliveryTime ?? "")}</span>
                     {formatPrice(fee)}
                   </dd>
                 </div>
                 <div>
                   <dt>{upper(copy.cartPage.payment)}</dt>
-                  <dd className="cart-note">{upper(copy.cartPage.paymentNote)}</dd>
+                  <dd className="cart-note">{upper(checkout.payment.note)}</dd>
                 </div>
                 <div className="cart-total">
                   <dt>{upper(copy.cartPage.total)}</dt>
@@ -246,8 +249,8 @@ export function CartView({
               <button type="button" disabled className="cart-checkout">
                 {upper(copy.cartPage.checkout)}
               </button>
-              <a className="cart-link mt-3 inline-block" href={SITE} target="_blank" rel="noopener noreferrer">
-                {copy.cartPage.orderOnline}
+              <a className="cart-link mt-3 inline-block" href={site.storeUrl} target="_blank" rel="noopener noreferrer">
+                {copy.cartPage.orderOnline(hostOf(site.storeUrl))}
               </a>
             </div>
           )}

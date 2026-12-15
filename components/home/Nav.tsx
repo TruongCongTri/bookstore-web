@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useCartInAir } from "@/lib/cartFlight";
 import { isFiltered, matchBooks, type ShelfFilter } from "@/lib/catalogFilter";
 import gsap from "gsap";
+import { useSiteData } from "@/components/providers/SiteData";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
 import { shelfBySlug } from "@/lib/sanho/shelves";
@@ -103,6 +104,7 @@ function useShelfCount(books: Book[], filter: ShelfFilter) {
 }
 
 export function Nav({ books, featured }: { books: Book[]; featured: FeaturedEntry[] }) {
+  const { site } = useSiteData();
   const cartView = useHome((s) => s.cartView);
   const current = useHome((s) => s.current);
   const section = useHome((s) => s.section);
@@ -172,11 +174,11 @@ export function Nav({ books, featured }: { books: Book[]; featured: FeaturedEntr
         {/* The wordmark, with the coral from the books' endpapers before it. */}
         <Link
           href="/"
-          aria-label={copy.brand}
+          aria-label={site.name}
           className="nav-brand flex items-center gap-[0.4em] font-mono text-[17px] uppercase leading-none tracking-[0.03em] md:text-[20px]"
         >
           <CoralMark className="nav-mark" />
-          San Hô Books
+          {site.name}
         </Link>
         <div className="relative flex items-center gap-4">
           {/* The shelves' pages, and the blog's. */}

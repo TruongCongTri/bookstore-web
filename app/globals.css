@@ -667,6 +667,10 @@ html.lenis body {
 .detail-article[data-empty] {
   contain: size;
 }
+/* A book's description while it comes from the site's API: about the height it usually is, so buying stays put. */
+.detail-waiting {
+  min-height: 12em;
+}
 @media (min-width: 900px) {
   .detail-article {
     contain-intrinsic-block-size: auto calc(130svh + 1300px);

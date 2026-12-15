@@ -1,5 +1,7 @@
 import { drawSanHoMark, getNoiseTile } from "./canvasTextures";
 import { sizeOf, type Picture } from "./imageTools";
+import { siteData } from "@/lib/siteData";
+import { hostOf } from "@/lib/site";
 
 /*
  * The pages a book opens to for "Đọc thử" (Stripe Press's look-inside). Where
@@ -273,6 +275,8 @@ function drawImprint(ctx: CanvasRenderingContext2D, w: number, h: number, book: 
   ctx.fillStyle = INK;
   ctx.textAlign = "left";
   ctx.font = `${LABEL_WEIGHT} ${BODY * 0.54}px ${fonts.mono}`;
+  // The publisher of the Vietnamese edition, as the site settings name it.
+  const { company } = siteData().site;
   const rows = [
     book.title.toLocaleUpperCase("vi"),
     book.author ? `Tác giả: ${book.author}` : null,
@@ -282,9 +286,9 @@ function drawImprint(ctx: CanvasRenderingContext2D, w: number, h: number, book: 
     book.pages ? `${book.pages} trang` : null,
     book.isbn ? `ISBN ${book.isbn}` : null,
     "",
-    "Bản tiếng Việt © Công ty Cổ phần Sách và Truyền thông San Hô.",
+    `Bản tiếng Việt © ${company.name}.`,
     "Không phần nào của cuốn sách được sao chép",
-    "khi chưa có sự đồng ý bằng văn bản của San Hô.",
+    `khi chưa có sự đồng ý bằng văn bản của ${company.shortName}.`,
   ].filter((r): r is string => r !== null);
   rows.forEach((r, i) => ctx.fillText(r, MARGIN_X, H - MARGIN_BOTTOM - (rows.length - 1 - i) * BODY * 1.15));
   ctx.restore();
@@ -352,7 +356,7 @@ function drawEnd(ctx: CanvasRenderingContext2D, w: number, h: number, book: Read
     ctx.fillText(`Bản in đầy đủ: ${book.pages} trang`, PW / 2, y);
     y += BODY * 0.95;
   }
-  ctx.fillText("Đọc tiếp trong sách in — sanhobooks.com", PW / 2, y);
+  ctx.fillText(`Đọc tiếp trong sách in — ${hostOf(siteData().site.storeUrl)}`, PW / 2, y);
   drawSanHoMark(ctx, PW / 2, H - MARGIN_BOTTOM - BODY * 1.4, BODY * 1.1, SOFT);
   ctx.restore();
 }

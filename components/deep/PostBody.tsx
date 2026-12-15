@@ -2,28 +2,27 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { PageLink } from "@/components/transitions/PageLink";
+import { refHref } from "@/lib/sanho/postLinks";
 import type { PostBlock, PostInline } from "@/lib/sanho/types";
 
-/** Where a link of the post's goes on this site (lib/sanho/postLinks.ts), or null to leave it a link out. */
-type Here = (href: string) => string | null;
-
 /**
- * A post's body (lib/sanho/postBody.ts), set for reading: each block
- * develops in, soft to sharp, one after another as the page opens. San
- * Hô's own pages it links to open here; links elsewhere open in a new tab.
+ * A post's body (`GET /store/posts/{slug}`), set for reading: each block develops
+ * in, soft to sharp, one after another as the page opens. Links to what the
+ * site has too (those the API gives a `ref`) open here; links elsewhere open
+ * in a new tab.
  */
-export function PostBody({ blocks, here }: { blocks: PostBlock[]; here: Here }) {
+export function PostBody({ blocks }: { blocks: PostBlock[] }) {
   return (
     <div className="review-body">
       {blocks.map((b, i) => (
-        <Block key={i} block={b} here={here} style={{ "--i": Math.min(i, 10) } as CSSProperties} />
+        <Block key={i} block={b} style={{ "--i": Math.min(i, 10) } as CSSProperties} />
       ))}
     </div>
   );
 }
 
-function Block({ block: b, here, style }: { block: PostBlock; here: Here; style: CSSProperties }) {
-  const run = (c: PostInline[]) => <Inlines c={c} here={here} />;
+function Block({ block: b, style }: { block: PostBlock; style: CSSProperties }) {
+  const run = (c: PostInline[]) => <Inlines c={c} />;
   switch (b.t) {
     case "p":
       return <p style={style}>{run(b.c)}</p>;
@@ -62,23 +61,23 @@ function Block({ block: b, here, style }: { block: PostBlock; here: Here; style:
   }
 }
 
-function Inlines({ c, here }: { c: PostInline[]; here: Here }): ReactNode {
+function Inlines({ c }: { c: PostInline[] }): ReactNode {
   return c.map((n, i) => {
     if (typeof n === "string") return n;
     if (n.t === "br") return <br key={i} />;
-    const inner = <Inlines c={n.c} here={here} />;
+    const inner = <Inlines c={n.c} />;
     if (n.t !== "a") return n.t === "b" ? <strong key={i}>{inner}</strong> : <em key={i}>{inner}</em>;
-    const local = here(n.href);
-    if (local?.startsWith("/book/")) {
+    // A book opens in the 3D shelf (its own transition); the site's other pages cross over as pages do.
+    if (n.ref?.type === "book") {
       return (
-        <Link key={i} href={local}>
+        <Link key={i} href={refHref(n.ref)}>
           {inner}
         </Link>
       );
     }
-    if (local) {
+    if (n.ref) {
       return (
-        <PageLink key={i} href={local}>
+        <PageLink key={i} href={refHref(n.ref)}>
           {inner}
         </PageLink>
       );

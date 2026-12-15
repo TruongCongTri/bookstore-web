@@ -1,5 +1,5 @@
 import { isHex } from "@/lib/color";
-import type { BookDesign } from "./types";
+import type { DesignRecord as BookDesign } from "../records";
 
 /**
  * Printed designs, keyed by WooCommerce product id (the number in the
@@ -58,7 +58,7 @@ export const BOOK_DESIGNS: Record<number, BookDesign> = {
 /** Throws on a malformed entry, so a typo fails the build instead of drawing the wrong book. */
 export function checkDesign(id: number, d: BookDesign): BookDesign {
   const fail = (field: string, value: unknown) => {
-    throw new Error(`lib/sanho/designs.ts, book ${id}: ${field} must be ${value}`);
+    throw new Error(`lib/mock-api/seeds/designs.ts, book ${id}: ${field} must be ${value}`);
   };
   const colour = (field: string, v: unknown) => {
     if (v !== undefined && !isHex(v)) fail(field, `a colour like "#f0a83e" (got ${JSON.stringify(v)})`);

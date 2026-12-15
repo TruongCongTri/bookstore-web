@@ -5,7 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { withQty } from "@/lib/cart";
 import { copy } from "@/lib/copy";
 import { formatPrice } from "@/lib/format";
-import type { Book, BookLink } from "@/lib/sanho/types";
+import type { Book, BookLink, RemoteImage } from "@/lib/sanho/types";
+import { hostOf } from "@/lib/site";
+import { useSiteData } from "@/components/providers/SiteData";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { useHome, useHomeStore, type BookFormat } from "./store";
 import { Price } from "./Price";
@@ -107,9 +109,11 @@ function retype(e: ReactPointerEvent<HTMLElement>) {
  * the cart the row inverts and holds the quantity); the paperback, e-book and
  * audiobook are listed as not yet published. Pointing at any of them shows
  * that edition on the 3D book: a paperback's thin covers, an e-book's
- * hologram, an audiobook's sound waves.
+ * hologram, an audiobook's sound waves. Last, the book's page in the store
+ * (`storeUrl`, from its detail; the store itself until the detail is in).
  */
-export function EditionRows({ book }: { book: Book }) {
+export function EditionRows({ book, storeUrl }: { book: Book; storeUrl: string | null }) {
+  const { site } = useSiteData();
   const store = useHomeStore();
   const count = useHome((s) => s.cart.reduce((n, id) => n + (id === book.id ? 1 : 0), 0));
   const canBuy = book.inStock && !book.comingSoon;
@@ -219,7 +223,7 @@ export function EditionRows({ book }: { book: Book }) {
       <a
         ref={observeTyping}
         className="fmt-row"
-        href={book.permalink}
+        href={storeUrl ?? site.storeUrl}
         target="_blank"
         rel="noopener noreferrer"
         onPointerEnter={(e) => {
@@ -229,7 +233,7 @@ export function EditionRows({ book }: { book: Book }) {
       >
         <span className="fmt-name">
           <span>
-            {copy.formats.store} <span className="fmt-suffix">{copy.formats.storeSuffix}</span>
+            {copy.formats.store(site.name)} <span className="fmt-suffix">{copy.formats.storeSuffix(hostOf(storeUrl ?? site.storeUrl))}</span>
           </span>
         </span>
       </a>
@@ -266,8 +270,8 @@ function damp(v: { x: number; vel: number }, target: number, smoothTime: number,
  * 108% to full size, while the one before drifts 4% the other way. The
  * numbered thumbnails below jump straight to a photo.
  */
-export function PhotoGallery({ book }: { book: Book }) {
-  const photos = book.gallery.slice(0, 10);
+export function PhotoGallery({ book, gallery }: { book: Book; gallery: RemoteImage[] }) {
+  const photos = gallery.slice(0, 10);
   const n = photos.length;
   const [active, setActive] = useState(0);
   const [stack, setStack] = useState<WipeLayer[]>([{ id: 0, index: 0, dir: 1 }]);

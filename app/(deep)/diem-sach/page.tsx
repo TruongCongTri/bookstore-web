@@ -5,29 +5,38 @@ import { CoralMark } from "@/components/home/CoralMark";
 import { Footer } from "@/components/home/Footer";
 import { ReturnHere } from "@/components/shelves/ShelfScroll";
 import { copy } from "@/lib/copy";
+import { getBlogPage, getPostSummaries } from "@/lib/data/posts";
+import { getSiteSettings } from "@/lib/data/site";
 import { upper } from "@/lib/format";
-import { getBlog } from "@/lib/sanho/catalog";
-import { BLOG_PATH, jsonLd, OG_BASE } from "@/lib/site";
+import { BLOG_PATH, jsonLd, ogBase } from "@/lib/site";
 import { blogJsonLd } from "@/lib/structuredData";
 import { getCopyrightYear } from "@/lib/year";
 
-const title = "Điểm sách — review và tin tức";
-const description = copy.blog.description;
-
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: BLOG_PATH },
-  openGraph: { ...OG_BASE, type: "website", url: BLOG_PATH, title, description },
-  twitter: { card: "summary_large_image", title, description },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [blog, site] = await Promise.all([getBlogPage(), getSiteSettings()]);
+  const { label: title, description } = blog;
+  return {
+    title,
+    description,
+    alternates: { canonical: BLOG_PATH },
+    openGraph: { ...ogBase(site), type: "website", url: BLOG_PATH, title, description },
+    twitter: { card: "summary_large_image", title, description },
+  };
+}
 
 /**
  * Điểm sách: San Hô's writing about its books, down in the deep sea — the
  * posts as a contact sheet of frames, newest first, each to its own page.
+ * Its words are its page's (`GET /store/pages/diem-sach`), its posts the blog's
+ * (`GET /store/posts`, without their bodies).
  */
 export default async function BlogPage() {
-  const [posts, year] = await Promise.all([getBlog().catch(() => []), getCopyrightYear()]);
+  const [blog, site, posts, year] = await Promise.all([
+    getBlogPage(),
+    getSiteSettings(),
+    getPostSummaries().catch(() => []),
+    getCopyrightYear(),
+  ]);
   const frames: Frame[] = posts.map(({ slug, title, excerpt, date, kind, minutes, image }) => ({
     slug,
     title,
@@ -49,18 +58,22 @@ export default async function BlogPage() {
             </div>
           </div>
           <p className="t-label text-[11px]">
-            [ {upper(copy.reviews.label)} · {posts.length} {upper(copy.blog.posts)} ]
+            [ {upper(blog.label)} · {posts.length} {upper(copy.blog.posts)} ]
           </p>
           <h1 id="deep-title" className="t-display deep-title">
-            {copy.reviews.title}
+            {blog.title}
           </h1>
-          <p className="deep-intro">{copy.reviews.intro}</p>
+          {blog.intro.map((p, i) => (
+            <p key={i} className="deep-intro">
+              {p}
+            </p>
+          ))}
         </section>
         <DeepFrames frames={frames} />
       </main>
       <ReturnHere />
       <Footer year={year} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(blogJsonLd(posts, description)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(blogJsonLd(site, posts, blog.description)) }} />
     </div>
   );
 }

@@ -8,7 +8,8 @@
  * press (wrappers, emoji as pictures, ad beacons) come out as their text.
  */
 import { composedUpload, decodeEntities, htmlToText, normalizePost, type RawPost } from "./normalize";
-import type { BlogPost, PostBlock, PostImage, PostInline, PostKind } from "./types";
+import type { PostBlock, PostImage, PostInline, PostKind } from "@/lib/api/contracts";
+import type { BlogRecord as BlogPost } from "../records";
 
 const ORIGIN = "https://sanhobooks.com";
 

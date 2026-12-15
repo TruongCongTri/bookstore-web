@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
-import { getHomeData } from "@/lib/sanho/catalog";
-import { jsonLd, OG_BASE, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
+import { getHomeData } from "@/lib/data/books";
+import { getSiteSettings } from "@/lib/data/site";
+import { jsonLd, ogBase } from "@/lib/site";
 import { homeJsonLd } from "@/lib/structuredData";
 
 /** Shared as a link, the home page shows the first highlighted book's cover. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { books, featured } = await getHomeData();
+  const [{ books, featured }, site] = await Promise.all([getHomeData(), getSiteSettings()]);
   const lead = books[featured[0]?.index ?? 0];
   const images = lead ? [{ url: lead.cover.lg || lead.cover.src, alt: `Bìa sách ${lead.title}` }] : [];
   return {
     alternates: { canonical: "/" },
-    openGraph: { ...OG_BASE, type: "website", url: "/", title: SITE_TITLE, description: SITE_DESCRIPTION, images },
-    twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: images.map((i) => i.url) },
+    openGraph: { ...ogBase(site), type: "website", url: "/", title: site.title, description: site.description, images },
+    twitter: { card: "summary_large_image", title: site.title, description: site.description, images: images.map((i) => i.url) },
   };
 }
 
@@ -21,6 +22,6 @@ export async function generateMetadata(): Promise<Metadata> {
  * the books on its shelf).
  */
 export default async function Home() {
-  const { books } = await getHomeData();
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(homeJsonLd(books)) }} />;
+  const [{ books }, site] = await Promise.all([getHomeData(), getSiteSettings()]);
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(homeJsonLd(site, books)) }} />;
 }

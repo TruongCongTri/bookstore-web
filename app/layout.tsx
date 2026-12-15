@@ -2,8 +2,11 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import { QueryProvider } from "@/components/providers/Query";
+import { SiteDataProvider } from "@/components/providers/SiteData";
 import { TransitionDriver } from "@/components/transitions/TransitionDriver";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { getSiteData, getSiteSettings } from "@/lib/data/site";
+import { ogBase, SITE_URL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -29,20 +32,24 @@ const display = localFont({
   adjustFontFallback: "Times New Roman",
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: { default: SITE_TITLE, template: `%s — ${SITE_NAME}` },
-  description: SITE_DESCRIPTION,
-  applicationName: SITE_NAME,
-  keywords: ["San Hô Books", "sách", "mua sách", "sách văn học", "sách phi hư cấu", "sách thiếu nhi", "sách tranh", "đọc thử", "nhà sách"],
-  authors: [{ name: SITE_NAME }],
-  publisher: SITE_NAME,
-  alternates: { canonical: "/" },
-  openGraph: { type: "website", siteName: SITE_NAME, locale: "vi_VN", title: SITE_TITLE, description: SITE_DESCRIPTION, url: "/" },
-  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
-  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
-  formatDetection: { telephone: false, address: false, email: false },
-};
+/** The shop's name, title and description come from the API's site settings (`GET /store/site`). */
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await getSiteSettings();
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: { default: site.title, template: `%s — ${site.name}` },
+    description: site.description,
+    applicationName: site.name,
+    keywords: site.keywords,
+    authors: [{ name: site.name }],
+    publisher: site.name,
+    alternates: { canonical: "/" },
+    openGraph: { ...ogBase(site), type: "website", title: site.title, description: site.description, url: "/" },
+    twitter: { card: "summary_large_image", title: site.title, description: site.description },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
+    formatDetection: { telephone: false, address: false, email: false },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#eee6dc",
@@ -50,7 +57,9 @@ export const viewport: Viewport = {
 
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("sanho-theme");if(t==="morning"||t==="color"||t==="night")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // The site's settings, shelves, filter options and policies: small, the same on every page, and read by its browser code.
+  const siteData = await getSiteData();
   return (
     <html
       lang="vi"
@@ -62,8 +71,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full">
-        {children}
-        <TransitionDriver />
+        <SiteDataProvider value={siteData}>
+          <QueryProvider>
+            {children}
+            <TransitionDriver />
+          </QueryProvider>
+        </SiteDataProvider>
       </body>
     </html>
   );

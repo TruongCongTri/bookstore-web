@@ -1,4 +1,4 @@
-import type { BookLink } from "./types";
+import type { BookLink } from "@/lib/api/contracts";
 
 /**
  * Talks, podcasts and recordings about a book that sanhobooks.com's posts

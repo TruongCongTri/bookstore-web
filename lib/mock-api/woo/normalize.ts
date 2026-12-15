@@ -6,7 +6,8 @@
  * "Khổ: 14.5 x 20.5cm", emoji bullets, etc.), so every field is parsed
  * defensively and is allowed to be missing.
  */
-import type { Book, BookDetail, BookFormat, Post, RemoteImage } from "./types";
+import type { BookFormat, ImageAsset as RemoteImage } from "@/lib/api/contracts";
+import type { DetailRecord as BookDetail, PostRecord as Post, ProductRecord as Book } from "../records";
 
 /* ------------------------------------------------------------------ */
 /* Raw API shapes (only the fields we read)                            */

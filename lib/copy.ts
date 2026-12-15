@@ -1,7 +1,13 @@
 /** UI copy for the home page (Vietnamese, to match the catalogue). */
 export const copy = {
-  brand: "San Hô Books",
-  siteHeading: "San Hô Books — sách hay cho độc giả Việt: sách mới, nổi bật và toàn bộ tủ sách",
+  /** The home page's heading, for search engines and screen readers: the site's title (`GET /store/site`), then this. */
+  siteHeading: (title: string) => `${title}: sách mới, nổi bật và toàn bộ tủ sách`,
+  /** The shelves' pages (/tu-sach): their controls (the reef's own words come from the API: `GET /store/pages/tu-sach`). */
+  shelvesPage: {
+    enter: "Vào tủ sách",
+    /** A book opened there: "[Esc] về Tủ sách". */
+    backTitle: "Tủ sách",
+  },
   nav: {
     /** The shelves' pages (/tu-sach). */
     shelves: "Tủ sách",
@@ -31,8 +37,8 @@ export const copy = {
     unpublished: "Chưa phát hành",
     soldOut: "Hết hàng (tạm thời)",
     soon: "Sắp phát hành",
-    store: "Cửa hàng San Hô",
-    storeSuffix: "— xem trên sanhobooks.com ↗",
+    store: (name: string) => `Cửa hàng ${name}`,
+    storeSuffix: (host: string) => `— xem trên ${host} ↗`,
   },
   detail: {
     manuscript: "Tác phẩm + tác giả",
@@ -61,10 +67,9 @@ export const copy = {
     added: "đã thêm vào giỏ",
     soldOut: "hết hàng",
     soon: "sắp phát hành",
-    buyOnline: "Xem trên sanhobooks.com",
     translator: "Dịch",
     /** A book on no shelf: its chip leads to every shelf. */
-    allShelves: "Các tủ sách San Hô",
+    allShelves: (name: string) => `Các tủ sách ${name}`,
     hardcover: "Bìa cứng",
     paperback: "Bìa mềm",
     printed: "Sách in",
@@ -115,15 +120,10 @@ export const copy = {
     removeAllNo: "Giữ lại",
     subtotal: "Tạm tính",
     shipTo: "Giao đến",
-    shipping: {
-      hanoi: { label: "Nội thành Hà Nội", fee: 20000, days: "2–3 ngày" },
-      provinces: { label: "Tỉnh thành khác", fee: 40000, days: "2–5 ngày" },
-    },
     payment: "Thanh toán",
-    paymentNote: "Chuyển khoản hoặc tiền mặt khi nhận (COD)",
     total: "Tổng cộng (ước tính)",
     checkout: "Thanh toán — sắp ra mắt",
-    orderOnline: "Đặt sách trên sanhobooks.com ↗",
+    orderOnline: (host: string) => `Đặt sách trên ${host} ↗`,
     empty: "Giỏ hàng đang trống.",
     browse: "Xem tủ sách",
     stack: "Những cuốn sách trong giỏ",
@@ -132,7 +132,7 @@ export const copy = {
   },
   catalog: {
     /** Browse by shelf (the list at the end of the section, and at the end of each shelf's page). */
-    shelves: "Tủ sách San Hô",
+    shelves: (name: string) => `Tủ sách ${name}`,
     allShelves: "Xem cả rạn",
     enterShelf: "Vào tủ sách",
     label: "Tìm sách theo thể loại",
@@ -148,11 +148,11 @@ export const copy = {
     author: "Tác giả",
     translator: "Dịch giả",
     stock: "Tình trạng",
-    stocks: { all: "Tất cả", inStock: "Còn hàng", soon: "Sắp phát hành", soldOut: "Hết hàng" },
     price: "Giá",
-    prices: { all: "Mọi mức giá", low: "Dưới 150.000đ", mid: "150.000–250.000đ", high: "Trên 250.000đ" },
+    /** The price row's "no filter" chip (the ranges themselves come from the API). */
+    anyPrice: "Mọi mức giá",
+    soldOut: "Hết hàng",
     sort: "Sắp xếp",
-    sorts: { newest: "Mới nhất", priceUp: "Giá tăng dần", priceDown: "Giá giảm dần", title: "Tên A–Z" },
     books: "cuốn",
     reset: "Bỏ lọc",
     empty: "Không có kết quả",
@@ -182,11 +182,8 @@ export const copy = {
   },
   shelfHint: "Tủ sách: dùng phím mũi tên trái phải để chọn sách, Enter để xem chi tiết.",
   backdropCaption: "Minh hoạ trong sách",
+  /** The blog's section on the home page (its label, title and intro are the blog's page's: `GET /store/pages/diem-sach`). */
   reviews: {
-    label: "Điểm sách, review và tin tức",
-    title: "Điểm sách:",
-    intro:
-      "Có những cuốn sách đáng được kể lại bằng một giọng khác. Bên cạnh việc làm sách, San Hô viết về những câu chuyện, tác giả và ý tưởng phía sau từng trang in — từ văn chương đương đại đến sách tranh cho thiếu nhi.",
     by: "bởi",
     readMore: "Đọc tiếp",
     category: "Chuyên mục",
@@ -202,46 +199,19 @@ export const copy = {
     filter: "Lọc theo chuyên mục",
     minutes: "phút đọc",
     back: "Điểm sách",
-    source: "Bài gốc trên sanhobooks.com",
+    source: (host: string) => `Bài gốc trên ${host}`,
     books: "Sách trong bài",
     newer: "Bài mới hơn",
     older: "Bài cũ hơn",
     shelves: "Tủ sách",
-    description:
-      "Điểm sách, review và tin tức của San Hô Books: những câu chuyện, tác giả và ý tưởng phía sau các cuốn sách — văn chương, phi hư cấu, sách tranh và sách song ngữ cho thiếu nhi.",
   },
+  /** The footer's controls (who the shop is, and its words about itself, come from the API: `GET /store/site`). */
   footer: {
-    /** The name, defined: the footer opens on it, set like a dictionary entry. */
-    coralWord: "San hô",
-    coralGloss: "danh từ · tiếng Anh: coral",
-    coralMeaning:
-      "Những sinh vật nhỏ bé sống quần tụ bên nhau, bồi đắp từng chút một qua năm tháng thành rạn san hô — nơi muôn loài tìm về trú ẩn. Mỗi cuốn sách của San Hô là một nhánh nhỏ như thế; cùng nhau, chúng thành một rạn sách để bạn tìm về.",
-    manifesto:
-      "Bắt đầu từ niềm đam mê sách vở, San Hô Books được thành lập nhằm mang những đầu sách chất lượng về cả nội dung lẫn hình thức đến với độc giả Việt Nam. Với sự nâng niu và chăm chút đối với từng sản phẩm, chúng tôi chọn những tác phẩm có thể đồng hành lâu dài — văn chương, sách tranh, những cuốn sách giúp ta hiểu mình và hiểu đời hơn một chút.",
     updatesLabel: "Nhận tin",
-    updatesCopy: "Để lại email để nhận tin về sách mới từ San Hô Books",
+    updatesCopy: (name: string) => `Để lại email để nhận tin về sách mới từ ${name}`,
     emailPlaceholder: "ban@email.com",
     submit: "Đăng ký",
     submitPending: "Tính năng nhận tin sắp ra mắt — cảm ơn bạn đã quan tâm!",
     finePrint: "Bạn có thể huỷ đăng ký bất cứ lúc nào.",
-    company: "Công ty Cổ phần Sách và Truyền thông San Hô",
-    address: ["55 Trương Công Giai, Dịch Vọng", "Cầu Giấy, Hà Nội"],
-    hotline: "0867 808 670",
-    email: "info@sanhobooks.com",
   },
 } as const;
-
-export const SITE = "https://sanhobooks.com";
-
-/** San Hô's policies, on this site (see `lib/legal.ts`). */
-export const footerLinks = [
-  { label: "Điều khoản", href: "/dieu-khoan" },
-  { label: "Bảo mật", href: "/bao-mat" },
-  { label: "Đổi trả", href: "/doi-tra" },
-  { label: "Vận chuyển", href: "/van-chuyen" },
-];
-
-export const socialLinks = [
-  { label: "Facebook", href: "https://facebook.com/SanHoBooks" },
-  { label: "San Hô Kids", href: "https://facebook.com/sanhokids" },
-];

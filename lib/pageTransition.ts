@@ -32,7 +32,7 @@
  * transitions"), keyed on `html[data-vt]`; the overlays' are played here.
  */
 import { MOTIFS, type MotifId } from "./motifs";
-import { SHELF_SLUGS, SHELVES, type ShelfSlug } from "./sanho/shelves";
+import { allShelves, type ShelfSlug } from "./sanho/shelves";
 
 export type TransitionMode =
   | "to-reef"
@@ -98,7 +98,7 @@ function placeOf(rawPath: string): Place {
   if (path === "/tu-sach") return place("reef");
   if (path === "/diem-sach") return place("deep");
   const shelf = path.match(/^\/tu-sach\/([^/]+)$/)?.[1];
-  if (shelf) return (SHELF_SLUGS as readonly string[]).includes(shelf) ? place("shelf", shelf) : place("page");
+  if (shelf) return allShelves().some((s) => s.slug === shelf) ? place("shelf", shelf) : place("page");
   const review = path.match(/^\/diem-sach\/([^/]+)$/)?.[1];
   if (review) return place("review", review);
   return place("page");
@@ -254,7 +254,7 @@ export function planTransition(href: string, from: TransitionFrom = {}): Transit
   const link = from.link ?? null;
   const linkBox = link?.getBoundingClientRect();
   const point = from.point ?? (linkBox ? centreOf(linkBox) : { x: innerWidth / 2, y: innerHeight / 2 });
-  const index = (slug: string | null) => SHELF_SLUGS.indexOf(slug as ShelfSlug);
+  const index = (slug: string | null) => allShelves().findIndex((s) => s.slug === slug);
 
   let mode: TransitionMode;
   if (reducedMotion()) mode = "fade";
@@ -285,7 +285,7 @@ export function planTransition(href: string, from: TransitionFrom = {}): Transit
   if (mode === "reel") plan.dir = from.reel === "prev" ? -1 : 1;
 
   if (mode === "to-shelf") {
-    const shelf = SHELVES.find((s) => s.slug === there.slug);
+    const shelf = allShelves().find((s) => s.slug === there.slug);
     const mark = link?.querySelector<SVGSVGElement>("svg.motif-mark");
     if (shelf) {
       plan.creature = mark?.getBoundingClientRect().width
@@ -307,7 +307,7 @@ export function planTransition(href: string, from: TransitionFrom = {}): Transit
     const box = art?.getBoundingClientRect();
     if (box && onScreen(box)) {
       plan.centre = centreOf(box);
-      const shelf = SHELVES.find((s) => s.slug === here.slug);
+      const shelf = allShelves().find((s) => s.slug === here.slug);
       // The opening's creature (the first, where there are more) goes back to the ring, and the page closes into it.
       const mark = art?.querySelector<SVGSVGElement>("svg.motif-mark");
       const markBox = mark?.getBoundingClientRect();

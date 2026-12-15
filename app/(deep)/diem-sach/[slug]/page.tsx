@@ -9,15 +9,16 @@ import { Footer } from "@/components/home/Footer";
 import { ReturnHere } from "@/components/shelves/ShelfScroll";
 import { PageLink } from "@/components/transitions/PageLink";
 import { copy } from "@/lib/copy";
+import { getCatalog } from "@/lib/data/books";
+import { getPost, getPostSummaries } from "@/lib/data/posts";
+import { getSiteSettings } from "@/lib/data/site";
 import { formatDate, upper } from "@/lib/format";
-import { getBlog, getBooks } from "@/lib/sanho/catalog";
-import { localHref } from "@/lib/sanho/postLinks";
-import type { BlogPost, Book, PostInline } from "@/lib/sanho/types";
-import { BLOG_PATH, jsonLd, OG_BASE } from "@/lib/site";
+import type { Book, PostSummary } from "@/lib/sanho/types";
+import { BLOG_PATH, hostOf, jsonLd, ogBase } from "@/lib/site";
 import { blogPostJsonLd } from "@/lib/structuredData";
 import { getCopyrightYear } from "@/lib/year";
 
-/** The post at `/diem-sach/<slug>`, where it is in the blog (newest first), and the blog. */
+/** The post at `/diem-sach/<slug>` as the blog lists it, and the posts either side of it (newest first). */
 async function findPost(slug: string) {
   let key = slug;
   try {
@@ -25,14 +26,23 @@ async function findPost(slug: string) {
   } catch {
     /* a malformed address finds nothing */
   }
-  const posts = await getBlog();
+  // Looked up in the (cached) list first: an address that isn't a post never reaches the API, or its cache.
+  const posts = await getPostSummaries();
   const index = posts.findIndex((p) => p.slug === key);
-  return index < 0 ? null : { post: posts[index], index, posts };
+  if (index < 0) return null;
+  return { summary: posts[index], newer: posts[index - 1] ?? null, older: posts[index + 1] ?? null };
 }
+
+/**
+ * Rendered again whenever the backend's webhook expires what it shows, and then Next renders it as for an address
+ * it doesn't know, where the URL read in the root layout (TransitionDriver) leaves no static shell. Allowed here:
+ * the page renders in full instead of failing, and a page known at build time is still prerendered whole.
+ */
+export const instant = false;
 
 /** Every post is prerendered (and refreshed with the blog); any other address is a 404. */
 export async function generateStaticParams() {
-  const posts = await getBlog();
+  const posts = await getPostSummaries();
   return posts.map((p) => ({ slug: p.slug }));
 }
 
@@ -40,9 +50,9 @@ const summary = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0,
 
 export async function generateMetadata({ params }: PageProps<"/diem-sach/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const found = await findPost(slug);
+  const [found, site] = await Promise.all([findPost(slug), getSiteSettings()]);
   if (!found) return {};
-  const { post } = found;
+  const post = found.summary;
   const path = `${BLOG_PATH}/${post.slug}`;
   const description = summary(post.excerpt, 160);
   const images = post.image ? [{ url: post.image.lg || post.image.src, alt: post.image.alt || post.title }] : undefined;
@@ -51,7 +61,7 @@ export async function generateMetadata({ params }: PageProps<"/diem-sach/[slug]"
     description,
     alternates: { canonical: path },
     openGraph: {
-      ...OG_BASE,
+      ...ogBase(site),
       type: "article",
       url: path,
       title: post.title,
@@ -89,12 +99,12 @@ async function Post({ params }: { params: PageProps<"/diem-sach/[slug]">["params
   const { slug } = await params;
   const found = await findPost(slug);
   if (!found) notFound();
-  const { post, index, posts } = found;
-  const books = await getBooks().catch(() => [] as Book[]);
-  const here = (href: string) => localHref(href, books, posts);
-  const about = booksIn(post, books, here);
-  const newer = posts[index - 1] ?? null;
-  const older = posts[index + 1] ?? null;
+  const { newer, older } = found;
+  const [post, site, books] = await Promise.all([getPost(found.summary.slug), getSiteSettings(), getCatalog().catch(() => [] as Book[])]);
+  if (!post) notFound();
+  // The books it is about, as the API orders them.
+  const byId = new Map(books.map((b) => [b.id, b]));
+  const about = post.bookIds.flatMap((id) => byId.get(id) ?? []);
 
   return (
     <main>
@@ -110,7 +120,7 @@ async function Post({ params }: { params: PageProps<"/diem-sach/[slug]">["params
             {post.title}
           </h1>
           <p className="review-by">
-            <em>{copy.reviews.by}</em> <span>{copy.brand}</span>
+            <em>{copy.reviews.by}</em> <span>{site.name}</span>
           </p>
         </header>
 
@@ -130,10 +140,10 @@ async function Post({ params }: { params: PageProps<"/diem-sach/[slug]">["params
         )}
 
         <div className="review-text shelf-pad">
-          <PostBody blocks={post.body} here={here} />
+          <PostBody blocks={post.body} />
           <p className="review-source t-label">
             <a href={post.link} target="_blank" rel="noopener noreferrer">
-              [ {upper(copy.blog.source)} ↗ ]
+              [ {upper(copy.blog.source(hostOf(post.link)))} ↗ ]
             </a>
           </p>
         </div>
@@ -167,13 +177,13 @@ async function Post({ params }: { params: PageProps<"/diem-sach/[slug]">["params
         )}
       </article>
       <ReturnHere />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(blogPostJsonLd(post)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(blogPostJsonLd(site, post)) }} />
     </main>
   );
 }
 
 /** The next frame along the reel (an older post) or the one before (a newer one). */
-function ReelLink({ post, way }: { post: BlogPost; way: "prev" | "next" }) {
+function ReelLink({ post, way }: { post: PostSummary; way: "prev" | "next" }) {
   return (
     <PageLink href={`${BLOG_PATH}/${post.slug}`} reel={way} className={`review-reel-link review-reel-link--${way}`}>
       <span className="review-reel-pic">
@@ -183,26 +193,4 @@ function ReelLink({ post, way }: { post: BlogPost; way: "prev" | "next" }) {
       <span className="review-reel-title">{post.title}</span>
     </PageLink>
   );
-}
-
-/** The books a post is about: those it links to, and those whose own links name it. */
-function booksIn(post: BlogPost, books: Book[], here: (href: string) => string | null): Book[] {
-  const linked = new Set<string>();
-  const walk = (c: PostInline[]) => {
-    for (const n of c) {
-      if (typeof n === "string" || n.t === "br") continue;
-      if (n.t === "a") {
-        const local = here(n.href);
-        if (local?.startsWith("/book/")) linked.add(local.slice("/book/".length));
-      }
-      walk(n.c);
-    }
-  };
-  for (const b of post.body) {
-    if (b.t === "p" || b.t === "h") walk(b.c);
-    else if (b.t === "list") b.items.forEach(walk);
-    else if (b.t === "quote") b.c.forEach(walk);
-    else if (b.t === "figure") walk(b.caption);
-  }
-  return books.filter((b) => linked.has(b.slug) || b.links.some((l) => l.url === post.link)).slice(0, 6);
 }

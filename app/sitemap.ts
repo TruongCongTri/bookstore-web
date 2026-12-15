@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
-import { getBlog, getBooks } from "@/lib/sanho/catalog";
-import { SHELVES, SHELVES_PATH, booksOn, shelfPath } from "@/lib/sanho/shelves";
+import { getCatalog } from "@/lib/data/books";
+import { getPostSummaries } from "@/lib/data/posts";
+import { getPages, getShelves } from "@/lib/data/site";
+import { SHELVES_PATH, booksOn, shelfPath } from "@/lib/sanho/shelves";
 import { absolute, BLOG_PATH } from "@/lib/site";
 
 /**
@@ -12,11 +14,16 @@ import { absolute, BLOG_PATH } from "@/lib/site";
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // The blog is a nice-to-have: without it the sitemap still lists the shop.
-  const [books, posts] = await Promise.all([getBooks(), getBlog().catch(() => [])]);
+  const [books, shelves, posts, policies] = await Promise.all([
+    getCatalog(),
+    getShelves(),
+    getPostSummaries().catch(() => []),
+    getPages("legal"),
+  ]);
   return [
     { url: absolute("/"), changeFrequency: "daily", priority: 1 },
     { url: absolute(SHELVES_PATH), changeFrequency: "weekly", priority: 0.7 },
-    ...SHELVES.map((s) => ({
+    ...shelves.map((s) => ({
       url: absolute(shelfPath(s.slug)),
       changeFrequency: "weekly" as const,
       priority: 0.7,
@@ -39,8 +46,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.5,
       ...(p.image ? { images: [p.image.lg || p.image.src] } : {}),
     })),
-    ...["dieu-khoan", "bao-mat", "doi-tra", "van-chuyen"].map((p) => ({
-      url: absolute(`/${p}`),
+    ...policies.map((p) => ({
+      url: absolute(`/${p.slug}`),
       changeFrequency: "yearly" as const,
       priority: 0.3,
     })),

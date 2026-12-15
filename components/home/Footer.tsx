@@ -6,9 +6,10 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
 import { useGSAP } from "@gsap/react";
-import { copy, footerLinks, socialLinks } from "@/lib/copy";
+import { useSiteData } from "@/components/providers/SiteData";
+import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import { shelfPath, SHELVES, SHELVES_PATH } from "@/lib/sanho/shelves";
+import { shelfPath, SHELVES_PATH } from "@/lib/sanho/shelves";
 import { BLOG_PATH } from "@/lib/site";
 import { MotifMark } from "@/components/marks/MotifMark";
 import { CoralMark } from "./CoralMark";
@@ -16,6 +17,7 @@ import { CoralMark } from "./CoralMark";
 gsap.registerPlugin(ScrollTrigger, SplitText, useGSAP);
 
 export function Footer({ year }: { year: number }) {
+  const { site, shelves, legal } = useSiteData();
   const rootRef = useRef<HTMLElement>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -64,21 +66,21 @@ export function Footer({ year }: { year: number }) {
           className="t-display mb-[14px] mt-[18px] text-[clamp(64px,12vw,137.5px)] font-light leading-none tracking-[-0.02em]"
           style={{ fontVariationSettings: '"wdth" 82', fontStretch: "82%" }}
         >
-          <dfn className="not-italic">{copy.footer.coralWord}</dfn>:
+          <dfn className="not-italic">{site.about.word}</dfn>:
         </dt>
         <dd className="min-[900px]:max-w-[calc(40vw-50px)]">
-          <p className="t-label text-[11px]">[ {upper(copy.footer.coralGloss)} ]</p>
-          <p className="mt-3 text-[15px] leading-[1.25] min-[900px]:text-[17px] min-[900px]:leading-[1.5]">{copy.footer.coralMeaning}</p>
+          <p className="t-label text-[11px]">[ {upper(site.about.gloss)} ]</p>
+          <p className="mt-3 text-[15px] leading-[1.25] min-[900px]:text-[17px] min-[900px]:leading-[1.5]">{site.about.meaning}</p>
         </dd>
       </dl>
 
       <p data-manifesto className="t-serif mt-20 max-w-[54ch] text-[clamp(26px,2.75vw,42px)] leading-[1.14] md:mt-28">
-        {copy.footer.manifesto}
+        {site.about.manifesto}
       </p>
 
       <div className="mt-24 max-w-[620px] md:mt-32">
         <p className="t-label">[ {upper(copy.footer.updatesLabel)} ]</p>
-        <p className="mt-3 text-[17px] md:text-[19px]">{copy.footer.updatesCopy}</p>
+        <p className="mt-3 text-[17px] md:text-[19px]">{copy.footer.updatesCopy(site.name)}</p>
         <form onSubmit={onSubmit} className="mt-8 flex items-end gap-5">
           <label htmlFor="footer-email" className="sr-only">
             Email
@@ -99,8 +101,8 @@ export function Footer({ year }: { year: number }) {
           {note ?? copy.footer.finePrint}
         </p>
         <div className="mt-8 flex gap-5">
-          {socialLinks.map((s) => (
-            <a key={s.href} href={s.href} target="_blank" rel="noopener noreferrer" className="t-label underline-offset-4 hover:underline">
+          {site.social.map((s) => (
+            <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="t-label underline-offset-4 hover:underline">
               [ {s.label} ↗ ]
             </a>
           ))}
@@ -110,10 +112,10 @@ export function Footer({ year }: { year: number }) {
       {/* The shelves, each with its creature. */}
       <nav aria-label="Tủ sách" className="mt-24 md:mt-32">
         <PageLink href={SHELVES_PATH} className="t-label underline-offset-4 hover:underline">
-          [ {upper("Tủ sách San Hô")} ]
+          [ {upper(copy.catalog.shelves(site.name))} ]
         </PageLink>
         <ul className="mt-4 flex max-w-[980px] flex-wrap gap-x-6 gap-y-3 text-[15px] md:text-[17px]">
-          {SHELVES.map((s) => (
+          {shelves.map((s) => (
             <li key={s.slug}>
               <PageLink href={shelfPath(s.slug)} className="inline-flex items-center gap-2 underline underline-offset-4 hover:decoration-2">
                 <MotifMark motif={s.motif} className="footer-shelf-mark" />
@@ -132,29 +134,32 @@ export function Footer({ year }: { year: number }) {
 
       <div className="mt-20 grid gap-y-6 border-t border-dotted border-rule pt-5 text-[13px] md:mt-28 md:grid-cols-2">
         <p className="max-w-[52ch] text-ink-soft">
-          {copy.footer.company}.
+          {site.company.name}.
           <br />
-          Hotline <span className="whitespace-nowrap">{copy.footer.hotline}</span> · {copy.footer.email}
+          Hotline <span className="whitespace-nowrap">{site.company.hotline}</span> · {site.company.email}
         </p>
         <nav aria-label="Chính sách" className="flex flex-wrap gap-x-3 gap-y-1 font-mono md:justify-end">
-          {footerLinks.map((l, i) => (
-            <span key={l.href} className="flex gap-3">
+          {legal.map((l, i) => (
+            <span key={l.slug} className="flex gap-3">
               {i > 0 && <span aria-hidden>|</span>}
-              <PageLink href={l.href} className="underline underline-offset-2 hover:decoration-2">
+              <PageLink href={`/${l.slug}`} className="underline underline-offset-2 hover:decoration-2">
                 {l.label}
               </PageLink>
             </span>
           ))}
         </nav>
         <p className="font-mono leading-relaxed">
-          © {year} San Hô Books
+          © {year} {site.name}
           <br />
-          Sách &amp; Truyền thông San Hô
+          {site.company.shortName}
         </p>
         <p className="font-mono leading-relaxed md:text-right">
-          {copy.footer.address[0]}
-          <br />
-          {copy.footer.address[1]}
+          {site.company.address.map((line, i) => (
+            <span key={i}>
+              {i > 0 && <br />}
+              {line}
+            </span>
+          ))}
         </p>
       </div>
     </footer>

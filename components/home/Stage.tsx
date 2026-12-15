@@ -22,9 +22,13 @@ import { formatPrice, upper } from "@/lib/format";
 import { afterTransition } from "@/lib/pageTransition";
 import { PALETTE_KEYS, bookPalette, mixPalettes } from "@/lib/palette";
 import { motifOf, shelfBySlug, shelfPath } from "@/lib/sanho/shelves";
-import type { HomeData } from "@/lib/sanho/types";
+import type { BookDetail, HomeData } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
 import { MotifMark } from "@/components/marks/MotifMark";
+import { useQueryClient } from "@/components/providers/Query";
+import { useSiteData } from "@/components/providers/SiteData";
+import { bookDetailQuery } from "@/lib/api/browser";
+import { siteData } from "@/lib/siteData";
 import { CartView } from "./CartView";
 import { ReaderBar } from "./ReaderBar";
 import { StageLoader, StageReef } from "./StageCoral";
@@ -75,6 +79,24 @@ function shiftScroll(l: LenisLike | null, dy: number) {
     l.targetScroll += dy;
     window.scrollTo(0, l.animatedScroll);
   } else l.scrollTo(l.scroll + dy, { immediate: true, force: true });
+}
+
+/**
+ * The book being read on a detail page: where its page's top was on screen, at what scroll, as of frame `frame`. Not
+ * `live` if measured as the page closed, or while the stream was still hidden (the page not laid out yet).
+ */
+type Anchor = { i: number; top: number; y: number; frame: number; live: boolean };
+
+/**
+ * Book `a.i`'s page (`el`) back where it was on screen as of `a`: whatever moved it there besides the scroll (a page
+ * above it changed height) the scroll takes. `a` then says where it is now, so the same change is never taken twice.
+ */
+function holdPage(a: Anchor, el: HTMLElement, l: LenisLike | null) {
+  const dy = el.getBoundingClientRect().top - (a.top - (window.scrollY - a.y));
+  if (Math.abs(dy) < 0.5) return;
+  shiftScroll(l, dy);
+  a.top = el.getBoundingClientRect().top;
+  a.y = window.scrollY;
 }
 
 /** Elements whose clicks belong to the DOM, not the 3D shelf. */
@@ -178,6 +200,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const lenis = useLenis();
   const router = useRouter();
   const actionsRef = useHomeActionsRef();
+  const queryClient = useQueryClient();
+  const { site } = useSiteData();
   const selected = useHome((s) => s.selected);
   const theme = useHome((s) => s.theme);
   const detail = useHome((s) => s.detail);
@@ -188,6 +212,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   // book's text per URL); the full stream mounts in the browser right after.
   const [fullStream, setFullStream] = useState(() => !store.get().detail);
   const [firstBook] = useState(() => store.get().current);
+  // A book URL's page is in the server's HTML with its book's detail (BookDetailSeed): its copy waits for that.
+  const [seededBook] = useState(() => (store.get().detail ? store.get().current : null));
   // A book opened before the stream was mounted: its page alone at first, the rest once it has opened (rendering
   // 62 pages inside the click froze a slow phone for seconds).
   const [streamOnly, setStreamOnly] = useState<number | null>(null);
@@ -286,7 +312,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const openPillRef = useRef<HTMLDivElement>(null);
   const indexById = useMemo(() => new Map(books.map((b, i) => [b.id, i])), [books]);
   // Each book's creature, for the reef behind the shelf.
-  const reefMotifs = useMemo(() => books.map(motifOf), [books]);
+  const reefMotifs = useMemo(() => books.map((b) => motifOf(b)), [books]);
 
   const stageRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
@@ -299,8 +325,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   const lenisRef = useRef(lenis);
   const geo = useRef<Geometry | null>(null);
   const reduced = useRef(false);
-  /** The book being read on a detail page, and where its page's top was on screen (as of frame `frame`). */
-  const anchor = useRef<{ i: number; top: number; frame: number } | null>(null);
+  /** The book being read on a detail page, and where its page's top was on screen (see Anchor). */
+  const anchor = useRef<Anchor | null>(null);
   const autoplay = useRef<{ cancelled: boolean; running: boolean; call: gsap.core.Tween | null }>({
     cancelled: false,
     running: false,
@@ -1223,6 +1249,14 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         const state = store.get();
         const { top, vw, vh } = g;
         const wide = vw >= 900;
+        // A page above the one being read that changed height since the last frame (filled in between frames, as its
+        // detail came from the API) moved it: the scroll takes that, as sizeRo does within a frame, so the page being
+        // read stays where it was and is still the one being read.
+        const held = anchor.current;
+        if (D.phase !== "closing" && held?.live) {
+          const el = detailRefs.articles.get(held.i);
+          if (el) holdPage(held, el, lenisRef.current);
+        }
         // The book being read: the last page whose top has passed a line a little above the middle.
         let cur = state.current;
         if (D.phase === "detail") {
@@ -1245,7 +1279,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
             window.history.replaceState(null, "", sc ? scopedBookHref(books[cur].slug, sc.shelf, sc.filter) : path);
             if (sc) returnToBook(books[cur].id);
             // Not a navigation, so the title has to follow by hand (as generateMetadata words it).
-            document.title = `${books[cur].title} — San Hô Books`;
+            document.title = `${books[cur].title} — ${siteData().site.name}`;
             scene?.focus(neighbours(cur));
             store.set({ current: cur, detailReturn: returnFor(cur) });
           }
@@ -1254,7 +1288,14 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         const items: DetailItem[] = [];
         const { order: run, slotOf: runSlot } = flow.current;
         const at = runSlot[cur] ?? 0;
-        anchor.current = { i: cur, top: detailRefs.articles.get(cur)?.getBoundingClientRect().top ?? 0, frame: gsap.ticker.frame };
+        const curRect = detailRefs.articles.get(cur)?.getBoundingClientRect();
+        anchor.current = {
+          i: cur,
+          top: curRect?.top ?? 0,
+          y: window.scrollY,
+          frame: gsap.ticker.frame,
+          live: D.phase !== "closing" && (curRect?.height ?? 0) > 0,
+        };
         // Everything measured first, then the opening panel reshaped: a read after that write would lay the page
         // out again in the middle of the frame.
         const seen: { i: number; panel: HTMLElement; r: DOMRect; rr: DOMRect; column: number }[] = [];
@@ -1441,11 +1482,9 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
   // read: keep that page where it was on screen.
   useLayoutEffect(() => {
     const a = anchor.current;
-    const el = a ? detailRefs.articles.get(a.i) : undefined;
+    const el = a?.live ? detailRefs.articles.get(a.i) : undefined;
     if (!a || !el || !store.get().detail) return;
-    const dy = el.getBoundingClientRect().top - a.top;
-    if (Math.abs(dy) < 1) return;
-    shiftScroll(lenisRef.current, dy);
+    holdPage(a, el, lenisRef.current);
   }, [stream, fullStream, onlyBook, detailRefs, store]);
 
   // Pages coming within reach (a screen and a half away) are no longer skipped outright (see .detail-article in
@@ -1467,13 +1506,12 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     const ro = new ResizeObserver(() => {
       const a = anchor.current;
       const D = det.current;
-      // Only against this frame's measure (a scroll since then would read as a change of height).
-      if (!a || a.frame !== gsap.ticker.frame || !store.get().detail || D.phase === "home" || D.phase === "closing") return;
+      // Only against this frame's measure (an older one can be from before the page opened; between frames, the tick
+      // takes what changed).
+      if (!a?.live || a.frame !== gsap.ticker.frame || !store.get().detail || D.phase === "home" || D.phase === "closing") return;
       const el = detailRefs.articles.get(a.i);
       if (!el) return;
-      const dy = el.getBoundingClientRect().top - a.top;
-      if (Math.abs(dy) < 0.5) return;
-      shiftScroll(lenisRef.current, dy);
+      holdPage(a, el, lenisRef.current);
     });
     farIo.current = io;
     sizeRo.current = ro;
@@ -1765,7 +1803,8 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
      * sinks away meanwhile) on the home page — opens, and its first pages
      * turn in. Without the 3D scene, the store's photos open in a sheet.
      */
-    const readerBook = (i: number): ReaderBook => {
+    /** Its pages are set from its detail (its copy, and San Hô's scans where there are some); without it, from the rest. */
+    const readerBook = (i: number, d: BookDetail | null): ReaderBook => {
       const b = books[i];
       return {
         title: b.title,
@@ -1776,18 +1815,28 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         year: b.year,
         isbn: b.isbn,
         pages: b.pages,
-        description: b.detail.description,
-        aboutAuthor: b.detail.aboutAuthor,
-        quotes: b.detail.quotes,
-        scans: b.samplePages.map((p) => p.src),
+        description: d?.description ?? [],
+        aboutAuthor: d?.aboutAuthor ?? [],
+        quotes: d?.quotes ?? [],
+        scans: d?.samplePages.map((p) => p.src) ?? [],
       };
     };
-    const openBook = (i: number, at?: number, center = false) => {
+    const openBook = (i: number, at?: number, center = false, fetched = false) => {
       const scene = sceneRef.current;
       const st = store.get();
       if (i < 0 || i >= books.length || st.cartView || st.reading) return;
       if (!scene) {
         store.set({ lookInside: i });
+        return;
+      }
+      // Its detail first, if it isn't here yet (it usually is: fetched as its page filled, or as it came to the front);
+      // opened anyway if it can't be had.
+      const query = bookDetailQuery(books[i].id);
+      if (!fetched && queryClient.getState(query.queryKey).status !== "success") {
+        void queryClient
+          .ensure(query)
+          .catch(() => null)
+          .then(() => openBook(i, at, center, true));
         return;
       }
       const where = st.detail ? "detail" : "home";
@@ -1798,7 +1847,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       showPills(false);
       scene.setHovered(-1);
       // On the shelf the row sinks away while the book is read; on the tour the other books are off screen and stay there.
-      scene.openBook(i, readerBook(i), readRectFor(where, i, center), { spread, sinkOthers: where === "home" && st.phase === "shelf" });
+      scene.openBook(i, readerBook(i, queryClient.getData<BookDetail>(query.queryKey) ?? null), readRectFor(where, i, center), { spread, sinkOthers: where === "home" && st.phase === "shelf" });
       // In the middle of the screen, over the page: the stage comes up over the copy, on a backdrop.
       if (center) stickyRef.current?.setAttribute("data-read-center", "");
       store.set({
@@ -1870,7 +1919,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     return () => {
       actionsRef.current = null;
     };
-  }, [F, actionsRef, books, clearOpening, detailRefs, endCarry, motion, neighbours, readRectFor, returnFor, router, shelf, showPills, store, syncReadUrl]);
+  }, [F, actionsRef, books, clearOpening, detailRefs, endCarry, motion, neighbours, queryClient, readRectFor, returnFor, router, shelf, showPills, store, syncReadUrl]);
 
   // The DOM swaps (home content ↔ detail stream) happen on render; position
   // the page and start the animations before the browser paints.
@@ -2643,7 +2692,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       className="relative touch-pan-y"
     >
       {/* The page's heading for search engines and screen readers (the visible titles are the strip's and the books'). */}
-      {!detail && <h1 className="sr-only">{copy.siteHeading}</h1>}
+      {!detail && <h1 className="sr-only">{copy.siteHeading(site.title)}</h1>}
       {/* Sticky layer: title strip + WebGL canvas. Purely visual, so it ignores the pointer. */}
       <div ref={stickyRef} className="stage-sticky pointer-events-none sticky top-0 z-10 h-svh overflow-hidden">
         {/* The coral behind the shelf (under the canvas, over the page). */}
@@ -2794,7 +2843,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         </div>
         {streamOn && (
           <div ref={streamRef} hidden={!detail}>
-            <DetailStream books={books} order={stream.order} backdrops={data.backdrops} refs={detailRefs} only={onlyBook} lead={firstBook} />
+            <DetailStream books={books} order={stream.order} refs={detailRefs} only={onlyBook} lead={firstBook} seeded={seededBook} />
           </div>
         )}
       </div>

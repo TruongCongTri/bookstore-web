@@ -6,8 +6,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { copy } from "@/lib/copy";
 import { formatDate, upper } from "@/lib/format";
 import { planTransition, runTransition } from "@/lib/pageTransition";
-import type { Post } from "@/lib/sanho/types";
+import type { BlogPage, Post } from "@/lib/sanho/types";
 import { BLOG_PATH } from "@/lib/site";
+import { useSiteData } from "@/components/providers/SiteData";
 import { PageLink } from "@/components/transitions/PageLink";
 import { CoralMark } from "./CoralMark";
 
@@ -37,7 +38,8 @@ const subscribeReducedMotion = (onChange: () => void) => {
  * card (and "Đọc tiếp") opens its post on Điểm sách, the card becoming the
  * post's picture.
  */
-export function Reviews({ posts }: { posts: Post[] }) {
+export function Reviews({ posts, blog }: { posts: Post[]; blog: BlogPage | null }) {
+  const label = blog?.label ?? copy.nav.reviews;
   const count = posts.length;
   const [active, setActive] = useState(0);
   const [outgoing, setOutgoing] = useState<{ index: number; dir: number } | null>(null);
@@ -218,7 +220,7 @@ export function Reviews({ posts }: { posts: Post[] }) {
         </div>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-on-night/35 pt-[9px]">
-        <p className="t-label text-[11px]">[ {upper(copy.reviews.label)} ]</p>
+        <p className="t-label text-[11px]">[ {upper(label)} ]</p>
         <PageLink href={BLOG_PATH} className="t-label text-[11px] underline underline-offset-4 hover:decoration-2">
           {upper(copy.reviews.all)} →
         </PageLink>
@@ -228,21 +230,23 @@ export function Reviews({ posts }: { posts: Post[] }) {
         className="t-display mb-[14px] mt-[18px] text-[clamp(64px,12vw,137.5px)] font-light leading-none tracking-[-0.02em]"
         style={{ fontVariationSettings: '"wdth" 82', fontStretch: "82%" }}
       >
-        {copy.reviews.title}
+        {blog?.title ?? copy.nav.reviews}
       </h2>
-      <p
-        data-reveal-item
-        className="-mt-[10px] text-[15px] leading-[1.25] min-[900px]:max-w-[calc(40vw-50px)] min-[900px]:text-[17px] min-[900px]:leading-[1.5]"
-      >
-        {copy.reviews.intro}
-      </p>
+      {blog?.intro[0] && (
+        <p
+          data-reveal-item
+          className="-mt-[10px] text-[15px] leading-[1.25] min-[900px]:max-w-[calc(40vw-50px)] min-[900px]:text-[17px] min-[900px]:leading-[1.5]"
+        >
+          {blog.intro[0]}
+        </p>
+      )}
 
       {/* The reel. Full-bleed: cards are placed against the viewport edges. */}
       <div
         ref={stageRef}
         role="group"
         aria-roledescription="carousel"
-        aria-label={copy.reviews.label}
+        aria-label={label}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
@@ -339,6 +343,7 @@ function ReviewDetails({
   onDone?: () => void;
   lend?: () => { pic?: Element | null; title?: Element | null };
 }) {
+  const { site } = useSiteData();
   return (
     <div
       aria-hidden={mode === "out" || undefined}
@@ -357,7 +362,7 @@ function ReviewDetails({
         </h3>
         <p className="text-[16px]">
           <em className="text-[12px] italic">{copy.reviews.by}</em>{" "}
-          <span className="font-mono text-[13px] uppercase tracking-[-0.02em]">{copy.brand}</span>
+          <span className="font-mono text-[13px] uppercase tracking-[-0.02em]">{site.name}</span>
         </p>
       </div>
       <div>

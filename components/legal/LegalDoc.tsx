@@ -1,18 +1,39 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { PageLink } from "@/components/transitions/PageLink";
-import { upper } from "@/lib/format";
-import { LEGAL_PAGES, LEGAL_UPDATED, SELLER, type LegalPage } from "@/lib/legal";
+import { getPage, getPages, getSiteSettings } from "@/lib/data/site";
+import { formatDate, upper } from "@/lib/format";
+import { ogBase } from "@/lib/site";
+
+/** A policy page's title, description and address (`GET /store/pages/{slug}`). */
+export async function legalMetadata(slug: string): Promise<Metadata> {
+  const [page, site] = await Promise.all([getPage(slug), getSiteSettings()]);
+  if (!page) return {};
+  const path = `/${page.slug}`;
+  return {
+    title: page.title,
+    description: page.description,
+    alternates: { canonical: path },
+    openGraph: { ...ogBase(site), type: "article", title: page.title, description: page.description, url: path },
+  };
+}
 
 /**
- * A policy page, set like the book pages' copy: mono labels, dotted rules,
- * a sticky contents list beside the text on wide screens.
+ * A policy page (`GET /store/pages/{slug}`), set like the book pages' copy: mono
+ * labels, dotted rules, a sticky contents list beside the text on wide
+ * screens. Its tabs are the API's policies (`GET /store/pages?filter[group]=legal`), and
+ * the seller under it is the site settings' (`GET /store/site`).
  */
-export function LegalDoc({ page }: { page: LegalPage }) {
+export async function LegalDoc({ slug }: { slug: string }) {
+  const [page, pages, site] = await Promise.all([getPage(slug), getPages("legal"), getSiteSettings()]);
+  if (!page) notFound();
+  const { company } = site;
   return (
     <div className="legal">
       <header className="legal-nav">
         <div className="legal-bar">
           <PageLink href="/" className="font-mono text-[17px] uppercase leading-none tracking-[0.03em] md:text-[20px]">
-            San Hô Books
+            {site.name}
           </PageLink>
           <PageLink href="/" className="t-label">
             ← {upper("Về trang chủ")}
@@ -21,7 +42,7 @@ export function LegalDoc({ page }: { page: LegalPage }) {
         <nav aria-label="Chính sách" className="legal-tabs">
           <span className="t-label">[ {upper("Chính sách")} ]</span>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {LEGAL_PAGES.map((p) => (
+            {pages.map((p) => (
               <PageLink key={p.slug} href={`/${p.slug}`} className="t-label legal-tab" aria-current={p.slug === page.slug ? "page" : undefined}>
                 {upper(p.label)}
               </PageLink>
@@ -33,7 +54,7 @@ export function LegalDoc({ page }: { page: LegalPage }) {
       <main className="legal-main">
         <h1 className="legal-title t-display">{page.title}</h1>
         <p className="t-label legal-meta">
-          [ {upper("Cập nhật")}: {LEGAL_UPDATED} ]
+          [ {upper("Cập nhật")}: {formatDate(page.updatedAt)} ]
         </p>
 
         <div className="legal-grid">
@@ -49,7 +70,11 @@ export function LegalDoc({ page }: { page: LegalPage }) {
           </aside>
 
           <article className="legal-body">
-            <p className="legal-intro">{page.intro}</p>
+            {page.intro.map((t, i) => (
+              <p key={i} className="legal-intro">
+                {t}
+              </p>
+            ))}
             {page.blocks.map((b, i) => (
               <section key={i} id={`muc-${i + 1}`} className="legal-section">
                 <h2>{b.heading}</h2>
@@ -71,12 +96,12 @@ export function LegalDoc({ page }: { page: LegalPage }) {
 
       <footer className="legal-foot">
         <p>
-          {SELLER.name} · MST {SELLER.taxCode}
+          {company.name} · MST {company.taxCode}
           <br />
-          {SELLER.address} · Hotline {SELLER.hotline} · {SELLER.email}
+          {company.address.join(", ")} · Hotline {company.hotline} · {company.email}
         </p>
         <p className="font-mono">
-          {LEGAL_PAGES.map((p, i) => (
+          {pages.map((p, i) => (
             <span key={p.slug}>
               {i > 0 && " | "}
               <PageLink href={`/${p.slug}`}>{upper(p.label)}</PageLink>

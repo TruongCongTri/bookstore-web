@@ -1,4 +1,6 @@
+import type { CatalogFiltersDto } from "./api/contracts";
 import type { Book } from "./sanho/types";
+import { siteData } from "./siteData";
 
 /** What searching, filtering and sorting a book reads (a whole Book, or a shelf's slimmer copy of one). */
 export type FilterBook = Pick<
@@ -6,16 +8,15 @@ export type FilterBook = Pick<
   "id" | "title" | "subtitle" | "englishTitle" | "author" | "translator" | "tag" | "isKids" | "storeSlug" | "comingSoon" | "inStock" | "price"
 >;
 
+/** The options for stock, price and sort (`GET /store/catalog/filters`); categories, authors and translators are read off the books. */
+export type FilterOptions = CatalogFiltersDto;
+
 /**
  * "Tìm sách": what the reader searches and filters the shelf by. It lives in
  * the page's URL (`/?q=cao&the-loai=thieu-nhi&tac-gia=gabor-mate`, and the same on
  * a shelf's page), so a filtered shelf can be shared, and Back steps through
- * earlier filters.
+ * earlier filters. Stock, price and sort are their options' slugs.
  */
-export type Stock = "all" | "inStock" | "soon" | "soldOut";
-export type Price = "all" | "low" | "mid" | "high";
-export type Sort = "newest" | "priceUp" | "priceDown" | "title";
-
 export interface ShelfFilter {
   q: string;
   /** A category's slug (`van-hoc`), or null for every category. */
@@ -24,12 +25,18 @@ export interface ShelfFilter {
   author: string | null;
   /** One of the books' translators, the same way. */
   translator: string | null;
-  stock: Stock;
-  price: Price;
-  sort: Sort;
+  /** An availability option's slug (`con-hang`), or null for any. */
+  stock: string | null;
+  /** A price range's slug (`duoi-150k`), or null for any. */
+  price: string | null;
+  /** A sort's slug (`gia-tang`), or null for the default. */
+  sort: string | null;
 }
 
-export const NO_FILTER: ShelfFilter = { q: "", tag: null, author: null, translator: null, stock: "all", price: "all", sort: "newest" };
+export const NO_FILTER: ShelfFilter = { q: "", tag: null, author: null, translator: null, stock: null, price: null, sort: null };
+
+/** The options the root layout sent (browser code; the server passes its own). */
+const options = (): FilterOptions => siteData().filters;
 
 /** Lowercase, accents dropped ("Thư Quán" and "thu quan" both match). */
 export function fold(s: string): string {
@@ -45,25 +52,22 @@ export const tagSlug = (tag: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
-// URL words (Vietnamese, without accents) for each value.
-const STOCK_URL: Record<Exclude<Stock, "all">, string> = { inStock: "con-hang", soon: "sap-phat-hanh", soldOut: "het-hang" };
-const PRICE_URL: Record<Exclude<Price, "all">, string> = { low: "duoi-150k", mid: "150k-250k", high: "tren-250k" };
-const SORT_URL: Record<Exclude<Sort, "newest">, string> = { priceUp: "gia-tang", priceDown: "gia-giam", title: "ten" };
+// The URL's words for each part of the filter (Vietnamese, without accents).
 const KEYS = { q: "q", tag: "the-loai", author: "tac-gia", translator: "dich-gia", stock: "tinh-trang", price: "gia", sort: "sap-xep" } as const;
 
-const back = <T extends string>(map: Record<T, string>, v: string | null): T | null =>
-  (Object.keys(map) as T[]).find((k) => map[k] === v) ?? null;
-
-export function filterFromSearch(search: string): ShelfFilter {
+/** The filter in a page's query string; an option that isn't one (any more) is left unset. */
+export function filterFromSearch(search: string, opts: FilterOptions = options()): ShelfFilter {
   const p = new URLSearchParams(search);
+  const known = (list: readonly { slug: string }[], v: string | null) => (v && list.some((o) => o.slug === v) ? v : null);
+  const sort = known(opts.sorts, p.get(KEYS.sort));
   return {
     q: p.get(KEYS.q)?.slice(0, 80) ?? "",
     tag: p.get(KEYS.tag) || null,
     author: p.get(KEYS.author) || null,
     translator: p.get(KEYS.translator) || null,
-    stock: back(STOCK_URL, p.get(KEYS.stock)) ?? "all",
-    price: back(PRICE_URL, p.get(KEYS.price)) ?? "all",
-    sort: back(SORT_URL, p.get(KEYS.sort)) ?? "newest",
+    stock: known(opts.availability, p.get(KEYS.stock)),
+    price: known(opts.priceRanges, p.get(KEYS.price)),
+    sort: sort === opts.defaultSort ? null : sort,
   };
 }
 
@@ -75,9 +79,9 @@ export function searchFromFilter(f: ShelfFilter, current: string): string {
   if (f.tag) p.set(KEYS.tag, f.tag);
   if (f.author) p.set(KEYS.author, f.author);
   if (f.translator) p.set(KEYS.translator, f.translator);
-  if (f.stock !== "all") p.set(KEYS.stock, STOCK_URL[f.stock]);
-  if (f.price !== "all") p.set(KEYS.price, PRICE_URL[f.price]);
-  if (f.sort !== "newest") p.set(KEYS.sort, SORT_URL[f.sort]);
+  if (f.stock) p.set(KEYS.stock, f.stock);
+  if (f.price) p.set(KEYS.price, f.price);
+  if (f.sort) p.set(KEYS.sort, f.sort);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -88,7 +92,13 @@ export const sameFilter = (a: ShelfFilter, b: ShelfFilter) =>
 /** Anything narrowing or reordering the shelf. */
 export const isFiltered = (f: ShelfFilter) => !sameFilter({ ...f, q: f.q.trim() }, NO_FILTER);
 
-export const stockOf = (b: FilterBook): Exclude<Stock, "all"> => (b.comingSoon ? "soon" : b.inStock ? "inStock" : "soldOut");
+/** Anything narrowing the shelf (as against only reordering it). */
+const isNarrowed = (f: ShelfFilter) => !!(f.q.trim() || f.tag || f.author || f.translator || f.stock || f.price);
+
+/** Where the book stands, as the availability options name it. */
+export const stockOf = (b: FilterBook): FilterOptions["availability"][number]["match"] =>
+  b.comingSoon ? "upcoming" : b.inStock ? "in_stock" : "out_of_stock";
+
 /** Who wrote or translated a book, one name each ("Chris Hadfield, Kate Fillion" is two). */
 export const namesOf = (who: string | null): string[] =>
   who
@@ -117,7 +127,14 @@ export function peopleOf(books: readonly FilterBook[], key: "author" | "translat
   return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "vi"));
 }
 
-export const priceOf = (b: FilterBook): Exclude<Price, "all"> => (b.price < 150000 ? "low" : b.price <= 250000 ? "mid" : "high");
+/** The categories among these books, the most common first: each with its slug (for the URL) and count. */
+export function categoriesOf(books: readonly FilterBook[]): { name: string; slug: string; n: number }[] {
+  const by = new Map<string, number>();
+  for (const b of books) by.set(b.tag, (by.get(b.tag) ?? 0) + 1);
+  return [...by]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "vi"))
+    .map(([name, n]) => ({ name, slug: tagSlug(name), n }));
+}
 
 /** English words for the shelf's kinds of book, so "children" or "fiction" finds them too. */
 const KIND_WORDS: Record<string, string> = {
@@ -142,12 +159,13 @@ function searchWords(s: string): string[] {
     .filter(Boolean);
 }
 
-const textCache = new WeakMap<FilterBook, string>();
 /**
- * What a search looks through, accents folded: the Vietnamese title and its
- * subtitle, the English title, author and translator, the kind of book (in
- * Vietnamese and English), and the store's own address for it.
+ * What a search looks through, accents folded, worked out once per book: the
+ * Vietnamese title and its subtitle, the English title, author and
+ * translator, the kind of book (in Vietnamese and English), and the store's
+ * own address for it.
  */
+const textCache = new WeakMap<FilterBook, string>();
 const textOf = (b: FilterBook) => {
   let t = textCache.get(b);
   if (t === undefined) {
@@ -159,13 +177,28 @@ const textOf = (b: FilterBook) => {
   return t;
 };
 
+const inRange = (price: number, r: FilterOptions["priceRanges"][number]) => (r.min === null || price >= r.min) && (r.max === null || price <= r.max);
+
+/** Results already worked out, per list of books (the shelf's bar, stage, catalogue and count all ask the same). */
+const results = new WeakMap<readonly FilterBook[], Map<string, number[]>>();
+const RESULTS_KEPT = 32;
+
 /**
  * The books (indices into `books`) that match, in the chosen order. With no
- * sort chosen they keep `order` (the shelf's own order).
+ * sort chosen they keep `order` (the shelf's own order) until something
+ * narrows them, when the newest come first.
  */
-export function matchBooks(books: readonly FilterBook[], order: readonly number[], f: ShelfFilter): number[] {
+export function matchBooks(books: readonly FilterBook[], order: readonly number[], f: ShelfFilter, opts: FilterOptions = options()): number[] {
+  const key = `${f.q.trim()}|${f.tag}|${f.author}|${f.translator}|${f.stock}|${f.price}|${f.sort}|${order.join(",")}`;
+  let kept = results.get(books);
+  const hit = kept?.get(key);
+  if (hit) return hit.slice();
+  if (!kept) results.set(books, (kept = new Map()));
+
   // Each word the reader types must start a word of the book's text ("pat" finds "patient", "fiction" not "nonfiction").
   const words = searchWords(f.q);
+  const stock = f.stock ? opts.availability.find((o) => o.slug === f.stock) : undefined;
+  const range = f.price ? opts.priceRanges.find((r) => r.slug === f.price) : undefined;
   const hits = order.filter((i) => {
     const b = books[i];
     return (
@@ -173,16 +206,20 @@ export function matchBooks(books: readonly FilterBook[], order: readonly number[
       (!f.tag || tagSlug(b.tag) === f.tag) &&
       (!f.author || hasName(b.author, f.author)) &&
       (!f.translator || hasName(b.translator, f.translator)) &&
-      (f.stock === "all" || stockOf(b) === f.stock) &&
-      (f.price === "all" || priceOf(b) === f.price)
+      (!stock || stockOf(b) === stock.match) &&
+      (!range || inRange(b.price, range))
     );
   });
-  const by: Record<Sort, ((a: number, b: number) => number) | null> = {
-    newest: f.q.trim() || f.tag || f.author || f.translator || f.stock !== "all" || f.price !== "all" ? (a, b) => books[b].id - books[a].id : null,
-    priceUp: (a, b) => books[a].price - books[b].price,
-    priceDown: (a, b) => books[b].price - books[a].price,
-    title: (a, b) => books[a].title.localeCompare(books[b].title, "vi"),
-  };
-  const cmp = by[f.sort];
-  return cmp ? hits.sort(cmp) : hits;
+  const sort = opts.sorts.find((s) => s.slug === (f.sort ?? opts.defaultSort));
+  const dir = sort?.order === "asc" ? 1 : -1;
+  let cmp: ((a: number, b: number) => number) | null = null;
+  if (sort?.by === "price") cmp = (a, b) => dir * (books[a].price - books[b].price);
+  else if (sort?.by === "title") cmp = (a, b) => dir * books[a].title.localeCompare(books[b].title, "vi");
+  // Newest (by product id): the shelf's own order stands until the reader searches or filters.
+  else if (sort?.by === "newest" && (f.sort || isNarrowed(f))) cmp = (a, b) => dir * (books[a].id - books[b].id);
+  const out = cmp ? hits.sort(cmp) : hits;
+
+  if (kept.size >= RESULTS_KEPT) kept.delete(kept.keys().next().value!);
+  kept.set(key, out);
+  return out.slice();
 }

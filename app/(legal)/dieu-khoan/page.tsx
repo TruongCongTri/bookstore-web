@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
-import { OG_BASE } from "@/lib/site";
-import { LegalDoc } from "@/components/legal/LegalDoc";
-import { legalPage } from "@/lib/legal";
+import { LegalDoc, legalMetadata } from "@/components/legal/LegalDoc";
 
-const page = legalPage("dieu-khoan");
-
-export const metadata: Metadata = {
-  title: page.title,
-  description: page.description,
-  alternates: { canonical: "/dieu-khoan" },
-  openGraph: { ...OG_BASE, type: "article", title: page.title, description: page.description, url: "/dieu-khoan" },
-};
+export function generateMetadata() {
+  return legalMetadata("dieu-khoan");
+}
 
 export default function Page() {
-  return <LegalDoc page={page} />;
+  return <LegalDoc slug="dieu-khoan" />;
 }

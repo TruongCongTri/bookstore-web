@@ -10,13 +10,20 @@ export const SITE_URL = (
   "http://localhost:3000"
 ).replace(/\/+$/, "");
 
-export const SITE_NAME = "San Hô Books";
-export const SITE_TITLE = "San Hô Books — Sách hay cho độc giả Việt";
-export const SITE_DESCRIPTION =
-  "Bắt đầu từ niềm đam mê sách vở, San Hô Books mang những đầu sách chất lượng về cả nội dung lẫn hình thức đến với độc giả Việt Nam: văn học, phi hư cấu và sách thiếu nhi, đọc thử từng trang trên tủ sách 3D.";
+/**
+ * What every page's Open Graph tags share (a page's own `openGraph` replaces the layout's, so each spreads this in):
+ * the shop's name, from the API's site settings.
+ */
+export const ogBase = (site: { name: string }) => ({ siteName: site.name, locale: "vi_VN" }) as const;
 
-/** What every page's Open Graph tags share (a page's own `openGraph` replaces the layout's, so each spreads this in). */
-export const OG_BASE = { siteName: SITE_NAME, locale: "vi_VN" } as const;
+/** A web address as people say it ("sanhobooks.com"): its host, without "www.". */
+export const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
 
 /** Điểm sách: San Hô's blog, its posts at `/diem-sach/<slug>`. */
 export const BLOG_PATH = "/diem-sach";

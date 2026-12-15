@@ -2,24 +2,74 @@
 
 A new storefront for [San Hô Books](https://sanhobooks.com). The home page borrows the interaction
 model of an immersive 3D bookshelf: a scroll-driven tour of new releases, then the whole catalogue
-standing on a WebGL shelf. The books, prices, covers, sample pages and blog posts come live from
-the existing San Hô WooCommerce store.
+standing on a WebGL shelf. Everything the shop shows (books, prices, 3D designs, sample pages, posts,
+shelves, policies, its own name and words) comes from San Hô's REST API. Until the backend is up, a stand-in
+inside the app serves that API from the existing San Hô WooCommerce store (see "Data: San Hô's API").
 
 ```bash
 npm install
 npm run dev     # http://localhost:3000
-npm run build   # prerenders the home page; data revalidates hourly
+npm run build   # prerenders every page from the API; cp .env.example .env.local to point it elsewhere
 ```
 
 ## Stack
 
-- **Next.js 16.5** (App Router, Cache Components). Data is fetched in Server Components with
-  `"use cache"` + `cacheLife("hours")`, so `/` is prerendered as static and refreshed in the background.
+- **Next.js 16.5** (App Router, Cache Components). Data is read from the API in Server Components with
+  `"use cache"`, a `cacheLife` profile per resource and tags the backend's webhook expires, so pages are
+  prerendered and refreshed in the background.
 - **Three.js** — books, spines, shadows (`components/three`), loaded as a separate chunk after hydration.
 - **GSAP** (ScrollTrigger, SplitText) — shelf/selection tweens, text reveals.
 - **Lenis** — smooth scrolling, driven by GSAP's ticker so scroll, ScrollTrigger and WebGL stay in sync.
 - **Tailwind CSS 4**. Fonts: Noto Serif Display (condensed via its `wdth` axis; self-hosted, cut to Latin and
   Vietnamese, `app/fonts/`, SIL OFL), Geist, Geist Mono — all with Vietnamese coverage.
+
+## Data: San Hô's API
+
+Nothing about the shop is written into the pages. Its books, prices, designs, posts, shelves, policies, filter
+options, delivery and payment, and its own name and words come from San Hô's REST API. `lib/copy.ts` holds only
+the interface's own words. The contract is `lib/api/contracts.ts`, and `docs/api.md` for the backend team.
+
+- **Every endpoint in one place** (`lib/api/endpoints.ts`). The base URL is `SANHO_API_URL`. Until the backend is
+  up it is the placeholder `mock://sanho-api/v1`: a stand-in inside the app (`lib/mock-api`) that serves the same
+  contract from the sanhobooks.com store. To switch, set `SANHO_API_URL` and the rest of `.env.example`.
+- **Each resource carries only what its readers need.**
+  - A book comes in four parts:
+    - its summary, for listings, search and filters;
+    - its offer: price and stock;
+    - its design, for the 3D book: size, case, endpapers and their coral, page edges, spine and back art, theme,
+      backdrop;
+    - its detail: its page's copy, photos, sample pages and links.
+  - A post comes in two: a summary for lists, and a detail with its body.
+  - Pages send the first three parts of every book. A book's detail comes only when its page is read.
+- **The server's client** (`lib/api/http.ts`) runs on the server only, so the API's address and token never reach
+  the browser.
+  - Every call has a timeout and an `X-Request-Id` for the logs.
+  - Failures worth retrying are retried with backoff, as `Retry-After` asks.
+  - Lists are read page by page, by cursor.
+  - Each answer is checked to be the contract's envelope. Errors are problem documents, thrown as `ApiError`.
+- **The server's cache** (`lib/data/*`, `lib/api/cache.ts`) is one `"use cache"` function per resource, with tags
+  and a profile from `next.config.ts`.
+  - The profiles: `catalog` refreshes hourly, `offers` every five minutes, `settings` daily. While the API is
+    down, a stale copy is served.
+  - The backend's webhook, `POST /api/revalidate` (signed with `REVALIDATE_SECRET`), expires tags the moment
+    something is edited.
+  - Every page is prerendered.
+- **In the browser.**
+  - The root layout gives every page the site's data: settings, shelves, filter options, policies, delivery
+    (`components/providers/SiteData.tsx`).
+  - A book's detail comes from this site's route `GET /api/books/{id}/detail`, prerendered for each book and
+    refreshed with the catalogue. It goes through a query cache (`lib/api/queryClient.ts`, which follows TanStack
+    Query's names so that TanStack can take its place):
+    - one request per book, however many components ask;
+    - fresh for ten minutes, and retried when it fails;
+    - prefetched for the book in view and the one under the pointer;
+    - dropped after half an hour unused.
+  - The book page renders its own book's detail on the server and seeds the cache with it. The detail is in the
+    HTML and isn't fetched again.
+  - The pages either side of the one being read (three each way) fill in as their details come. The page being
+    read stays where it is on the screen while pages above it grow (`holdPage` in `components/home/Stage.tsx`).
+- **Filters** are worked out in the browser, with `useMemo`, from the books on the page and the API's filter
+  options: categories, authors and translators (with counts), availability, price ranges and sorts.
 
 ## Design concept: the reef
 
@@ -102,7 +152,7 @@ the left, turns the creature and draws it again, steps the name in and types "V�
 vanish into, so there they are drawn in the page's ink with a quarter of their colour (at least 3:1 on any book's
 page).
 
-**Which books are on a shelf** (`lib/sanho/shelves.ts`):
+**Which books are on a shelf** (`GET /store/shelves`; in the stand-in, `lib/mock-api/seeds/shelves.ts`):
 
 - **Category shelves.** Five shelves are the store's categories. A book is on the shelf whose `tag` is its
   category, the same tag as the home page's "Thể loại" filter.
@@ -112,15 +162,15 @@ page).
   shelf. A book on no shelf wears San Hô's coral. Today that is one book, the coming-soon "Công xưởng xanh của
   Apolline".
 
-**Editing:**
+**Editing** (the shelves and their pages' words come from the API; with the stand-in, edit
+`lib/mock-api/seeds/shelves.ts`):
 
 - **Add or remove a Giới book:** edit `GIOI_PICKS`. The id is the number in the product's sanhobooks.com admin.
-- **The pages' words** are in `lib/sanho/shelfPages.ts`: the "why", the meaning, the search descriptions, Giới's
-  colours, the nautilus plate's labels and the octopus's topic for each book id. The first seven Bách khoa books
-  get an arm each, labelled with their topic, or their title if they have none.
+- **The pages' words** are `SHELF_PAGES`: the "why", the meaning, the search descriptions, Giới's colours, the
+  nautilus plate's labels and the octopus's topic for each book id. The first seven Bách khoa books get an arm
+  each, labelled with their topic, or their title if they have none.
 - **A new shelf:**
-  - add its slug to `SHELF_SLUGS` and its entry to `SHELVES`;
-  - add its copy to `SHELF_PAGES`;
+  - add its entry to `SHELVES` and its copy to `SHELF_PAGES` (or, with the real API, in its admin);
   - add a creature to `lib/motifs.ts` if it needs a new one;
   - add its art to `components/shelves/ShelfArt.tsx`;
   - add its colours under `[data-shelf="…"]`.
@@ -208,20 +258,20 @@ deep sea, the reviews' night colours.
 - **`/diem-sach/<slug>`** is one post: the headline and picture, the body set for reading (each block develops in,
   soft to sharp), the books it names (linked to their pages), and a reel to the newer and older posts. The home
   page's reel opens these too.
-- **The body** (`lib/sanho/postBody.ts`) is WordPress's HTML turned into data, rendered as React elements and never
-  as HTML. It keeps paragraphs, headings, lists, quotes, pictures with their captions, and a recording. Anything
-  else is dropped:
+- **The body** comes from the API as blocks (`PostBlock` in `lib/api/contracts.ts`), rendered as React elements
+  and never as HTML. The stand-in makes them from WordPress's HTML (`lib/mock-api/woo/postBody.ts`). It keeps
+  paragraphs, headings, lists, quotes, pictures with their captions, and a recording. Anything else is dropped:
   - scripts, frames, styles and classes;
   - pictures from anywhere but sanhobooks.com's uploads;
   - links other than http(s) and mailto.
 
   Posts pasted in from Facebook or the press (with wrappers, emoji as pictures and ad beacons) come out as their
   text.
-- **Links in a post** (`lib/sanho/postLinks.ts`) to San Hô pages that also exist here (a book, a shelf, another post,
-  a policy, the home page) open here. Other links open in a new tab.
+- **Links in a post** to San Hô pages that also exist here (a book, a shelf, another post, a policy, the home
+  page) carry a `ref` from the API, and open here (`lib/sanho/postLinks.ts`). Other links open in a new tab.
 - **Pictures.** WordPress gives some uploads with Vietnamese file names in decomposed Unicode (NFD), and those
-  addresses 404. The composed form (NFC) loads, so every upload address is composed first (`composedUpload` in
-  `lib/sanho/normalize.ts`).
+  addresses 404. The composed form (NFC) loads, so the stand-in composes every upload address first
+  (`composedUpload` in `lib/mock-api/woo/normalize.ts`).
 - **Rendering.** Every post is prerendered and refreshed with the blog. Any other slug is a 404. The sitemap lists
   the blog and its posts, and the structured data makes them a Blog of BlogPostings, each with a breadcrumb.
 
@@ -270,16 +320,21 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 | `app/(store)/layout.tsx` | The persistent shop experience (3D scene, tour, shelf, book pages). It stays mounted while the URL moves between `/` and `/book/[slug]`, so page changes animate instead of reloading. Come back to from the shelf pages, it starts afresh (`components/home/FreshOnReturn.tsx`). |
 | `app/(store)/book/[slug]/page.tsx` | Book URLs: prerendered for every book (`generateStaticParams`), title/description/cover metadata, old store slugs redirected, 404 for unknown slugs. |
 | `components/home/Catalog.tsx`, `lib/catalogFilter.ts` | "Tìm sách": the shelf's search, filters and sorting, kept in the URL (see "Tìm sách" below). The form is `components/bookshelf/ShelfFilters.tsx`, shared with the shelf pages. |
-| `app/(legal)/*`, `lib/legal.ts` | The policy pages (`/dieu-khoan`, `/bao-mat`, `/doi-tra`, `/van-chuyen`), see "Policies" below. |
+| `app/(legal)/*`, `components/legal/LegalDoc.tsx` | The policy pages (`/dieu-khoan`, `/bao-mat`, `/doi-tra`, `/van-chuyen`), see "Policies" below. |
 | `components/three/pageReader.ts`, `readerPages.ts`, `lib/bookSound.ts`, `lib/paperSound.ts`, `lib/readingProgress.ts`, `components/home/ReaderBar.tsx` | Đọc thử: the 3D reader (pages, turning leaf), the pages (scans or typeset), the sounds (the paper's made sample by sample), where each book was left, the bar (see "Đọc thử" below). |
 | `components/three/quality.ts`, `app/fonts/` | Performance: the device's quality tier for the 3D scene; the self-hosted, subsetted display font (see "Performance" above). |
 | `components/home/CartView.tsx` | The cart page's column and card (`/cart`) and the "−1 / × Bỏ khỏi giỏ" control beside a book in the pile; the 3D pile is drawn by `BookScene` (see "Cart" below). `lib/cart.ts` turns the cart (one id per copy) into lines. |
 | `components/home/ConfirmRemove.tsx`, `lib/cartFlight.ts`, `components/home/BuyControl.tsx` | The question before a book's copies all go out of the cart; the covers flying into the cart's button (and the count waiting for them); the bars' "[+]" with its quantity. |
 | `components/home/DetailStream.tsx` | Every book's detail page, one after another in shelf order (see "Book pages" below). |
-| `lib/sanho/catalog.ts` | Cached fetches from the Store API (`/wp-json/wc/store/v1/products`) and WP posts; picks featured books. |
-| `lib/sanho/links.ts` | Podcasts, recordings and events about a book that the site's posts don't cover, keyed by product id. See "Book links" below. |
-| `lib/sanho/designs.ts` | Each book's printed design (case, endpapers, page edges, artwork, theme colour, backdrop), keyed by product id. See "Book designs" below. |
-| `lib/sanho/normalize.ts` | Turns hand-written product copy ("Tác giả: …", "Khổ: 14,5 x 20,5 cm") into `Book` objects: title, author, size, pages → 3D dimensions, cover vs. gallery images, and the book page's sections ("Giới thiệu nội dung", "Sách phù hợp với ai?", "Trích …", "Về tác giả", print facts). |
+| `lib/api/endpoints.ts`, `lib/api/contracts.ts`, `docs/api.md` | Every API endpoint, in one place, and what each returns. See "Data: San Hô's API" above. |
+| `lib/api/http.ts`, `lib/api/errors.ts`, `lib/api/cache.ts` | The server's client for the API (timeouts, retries, request ids, paging), its errors, and the cache's profiles and tags. |
+| `lib/data/*` | The server's reads: one cached function per resource, and the books put together from their parts. |
+| `lib/api/queryClient.ts`, `lib/api/browser.ts`, `components/providers/*` | The browser's side: the query cache, its calls to this site's routes, and the site's data every page gets. |
+| `app/api/books/[id]/detail/route.ts`, `app/api/revalidate/route.ts` | A book's detail for the browser, and the backend's webhook. |
+| `lib/mock-api/*` | The stand-in API, while `SANHO_API_URL` is unset: the store's products and posts (`source.ts`, `woo/`) and seeds for what the store doesn't hold (`seeds/`). |
+| `lib/mock-api/seeds/links.ts` | Podcasts, recordings and events about a book that the site's posts don't cover, keyed by product id. See "Book links" below. |
+| `lib/mock-api/seeds/designs.ts` | Each book's printed design (case, endpapers, page edges, artwork, theme colour, backdrop), keyed by product id. See "Book designs" below. |
+| `lib/mock-api/woo/normalize.ts` | Turns hand-written product copy ("Tác giả: …", "Khổ: 14,5 x 20,5 cm") into the API's records: title, author, size, pages → 3D dimensions, cover vs. gallery images, and the book page's sections ("Giới thiệu nội dung", "Sách phù hợp với ai?", "Trích …", "Về tác giả", print facts). |
 | `components/home/Stage.tsx` | The scroll stage: featured artwork panels, sticky canvas + title strip, scroll glide between sections, selection (click, queued arrow/wheel steps, drag with fling), intro and autoplay. |
 | `components/home/TitleMarquee.tsx` | The title strip. Snaps to the active book and glides there; the active title crossfades from italic to upright. |
 | `components/three/BookScene.ts` | The WebGL scene: the featured tour, the hand-off and the shelf row (see Motion below). |
@@ -287,16 +342,16 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 | `components/three/imageTools.ts` | Loads covers (sanhobooks.com sends `Access-Control-Allow-Origin: *`), trims mockup/letterbox borders and the white round a picture book's wide cover on the store's tall canvas (so the 3D book takes the cover's shape), samples spine colours. |
 | `components/three/canvasTextures.ts` | Generated spines (author, title, coral mark), page edges, endpapers (the San Hô mark), and typeset back covers (blurb, publisher, price, EAN-13 barcode from the ISBN). |
 | `components/home/*` | Nav (section label, cart, Sáng / Màu sách / Tối themes), custom cursor and scrollbar, marquee, bottom bar, "Đọc thử" sample-pages sheet, "Điểm sách" reviews carousel, footer. |
-| `lib/copy.ts` | All UI copy (Vietnamese) and footer links. |
+| `lib/copy.ts` | The interface's own words (Vietnamese). The shop's words (its name, policies, shelves' pages, the blog's page) come from the API. |
 | `lib/palette.ts` | Page colours for the "Màu sách" theme, derived from a book's colour (and its endpaper, for the footer). |
 | `lib/coralMark.ts`, `components/home/CoralMark.tsx`, `components/home/StageCoral.tsx` | The San Hô coral mark: its geometry (shared with the 3D endpapers), the SVG that grows and sways, the shelf's reef and the loading mark (see "Design concept" above). |
 | `app/(shelves)/tu-sach/page.tsx`, `app/(shelves)/tu-sach/[slug]/page.tsx` | The reef (`/tu-sach`) and each shelf's page (see "Shelves" above). |
-| `lib/sanho/shelves.ts`, `lib/sanho/shelfPages.ts` | The shelves (creature, tagline, category or hand-picked books) and their pages' copy. |
+| `lib/sanho/shelves.ts`, `lib/sanho/shelfPages.ts` | Reading the shelves (creature, tagline, books) and their pages' copy, which come from the API. |
 | `components/shelves/*` | The shelf pages' header (with the cart), art (one per creature), book grid (without WebGL), the rest of the reef (also on the home page), the meaning's ink-in, and their scroll, scrollbar and cursor. |
 | `components/bookshelf/*`, `lib/sanho/shelfBook.ts` | The home page's 3D shelf, title strip and "Tìm sách" form for any list of books, as the shelf pages use them (see "Shelves" above). |
 | `lib/shelfScope.ts`, `lib/returnTo.ts`, `lib/bookCarry.ts`, `lib/cartStorage.ts` | A book opened from a shelf's page (its stream, the way back, its flight there) and the cart kept in the browser. |
 | `lib/motifs.ts`, `components/marks/MotifMark.tsx` | The reef's creatures (the coral among them) and the SVG that draws any of them. |
-| `app/(deep)/diem-sach/*`, `components/deep/*`, `lib/sanho/postBody.ts`, `lib/sanho/postLinks.ts` | Điểm sách: the blog's contact sheet and each post's page, a post's body as data, and its links to San Hô's pages here (see "Điểm sách" above). |
+| `app/(deep)/diem-sach/*`, `components/deep/*`, `lib/sanho/postLinks.ts` | Điểm sách: the blog's contact sheet and each post's page, and a post's links to San Hô's pages here (see "Điểm sách" above). |
 | `lib/pageTransition.ts`, `components/transitions/*` | Page transitions: planning and running each crossing. `PageLink` hands a link's navigation to it. `TransitionDriver`, in the root layout, reports arrivals and prepares the coral's masks. See "Page transitions" below. |
 
 ## Motion
@@ -433,7 +488,7 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   bottom bar), where the book comes forward from the shelf, which sinks away meanwhile (on the featured tour the
   other books are off screen and stay where they are).
   - *Pages.* Where San Hô publishes "Trang đọc thử" in a product's description (scans of the printed book's
-    first pages; `samplePages`, parsed in `lib/sanho/normalize.ts` — after that heading, or, where the
+    first pages; the detail's `samplePages`, which the stand-in parses in `lib/mock-api/woo/normalize.ts` — after that heading, or, where the
     heading follows the pages, the images named for it, `…_doc-thu4…`), those are the pages, at full size,
     multiplied onto the paper's tone with a gutter shadow by the spine. Eight books have them, and each reaches
     the opening of its first chapter or story (Bệnh nhân người Anh's "Chương I — Căn biệt thự", Cõi sống của
@@ -551,7 +606,8 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
     more than one copy, and "✓ Đã thêm" shows in the price pill's own place, so the bar keeps its size
     (`components/home/BuyControl.tsx`). With reduced motion nothing flies and the pile simply appears.
 - **Tìm sách (search and filters for the shelf).** Below the shelf: search by the Vietnamese title or the
-  English one (`lib/sanho/englishTitles.ts`: the original, or the English edition's), subtitle, author or
+  English one (`englishTitle`: the original, or the English edition's; the stand-in's are in
+  `lib/mock-api/seeds/englishTitles.ts`), subtitle, author or
   translator, or the kind of book in either language ("thiếu nhi" or "children", "fiction", "non-fiction").
   Accents are optional, punctuation doesn't matter ("shibus tail"), and every word typed must start a word of
   the book's (so "pat" finds The English Patient and "fiction" doesn't find non-fiction). Filter by category (with counts), availability and
@@ -637,9 +693,12 @@ How each shelf opens:
 
 ## Book designs
 
-The catalogue (title, price, cover, copy) comes from sanhobooks.com. How the finished book looks comes from
-`lib/sanho/designs.ts`: one entry per book, keyed by WooCommerce product id (the number in the product's edit
-link, `post.php?post=5921`). Every field is optional; anything left out is worked out from the cover photo.
+How the finished book looks is the API's design resource (`GET /store/books/designs`, `BookDesignDto` in
+`lib/api/contracts.ts`, where the endpapers' logo is `coral` and plain endpapers are `"none"`). The stand-in
+reads the catalogue (title, price, cover, copy) from sanhobooks.com and the designs from
+`lib/mock-api/seeds/designs.ts`: one entry per book, keyed by WooCommerce product id (the number in the
+product's edit link, `post.php?post=5921`). Every field is optional; anything left out is worked out from the
+cover photo.
 An entry with every field filled in looks like this (the real 5921 entry sets only `case`, `endpaper` and
 `backdrop`, and these artwork files don't exist yet):
 
@@ -689,7 +748,8 @@ replaced with the print spec.
 - **`/sitemap.xml` and `/robots.txt`** (`app/sitemap.ts`, `app/robots.ts`). The sitemap lists the home page,
   the reef and each shelf (with four covers), every book with its cover (an image sitemap), the policy pages, and
   Điểm sách with each post, rebuilt with the catalogue. Robots allows
-  everything but the cart, including scripts, styles and images, so crawlers can render the pages.
+  everything but the cart and the site's API routes (`/api/`), including scripts, styles and images, so crawlers
+  can render the pages.
 - **Structured data** (`lib/structuredData.ts`, JSON-LD).
   - *Home page:* the shop (a BookStore), the site with its search (`/?q=`, so a search box can show in
     results), and the shelf's books in order.
@@ -709,7 +769,8 @@ replaced with the print spec.
 ## Curation
 
 - **Highlighted books** (the tour at the top of the home page, "Sách mới & nổi bật"): one for each shelf, each
-  its shelf's section of the tour, chosen in `lib/sanho/highlights.ts` by their book page's address
+  its shelf's section of the tour (`GET /store/home/featured`). The stand-in's are chosen in
+  `lib/mock-api/seeds/featured.ts` by their book page's address
   (`/book/<slug>`). They appear in the order listed (the reef's), and the last one carries the tour on to the
   shelf.
 
@@ -729,9 +790,10 @@ replaced with the print spec.
     that shelf. The server log says when. A shelf with nothing in stock has no section.
   - **What counts as on a shelf.** The same as the shelf's page: its category on sanhobooks.com, or for Giới
     its hand-picked list. A Giới book is on its category's shelf too, so it can be chosen there.
-  - **When changes appear.** The choice is part of the build: change the file and deploy. The store's data is
-    cached for an hour, so a book that has just sold out is replaced within the hour.
-- `backdrop` in a book's entry in `lib/sanho/designs.ts` — which gallery image (matched by URL fragment) is
+  - **When changes appear.** With the stand-in, the choice is part of the build: change the file and deploy.
+    The featured books are cached for an hour, or until the backend's webhook sends `featured`; a book that
+    has just sold out is replaced as its offer refreshes (five minutes).
+- `backdrop` in a book's entry in `lib/mock-api/seeds/designs.ts` — which gallery image (matched by URL fragment) is
   the artwork behind a featured book; otherwise the first landscape image is used.
 - Bundles and box sets ("Combo", "Boxset", "Bộ 8 cuốn") are kept off the shelf.
 
@@ -753,11 +815,12 @@ checkout exists here.
 Under "Về tác giả" each book lists what has been said or done about it elsewhere, as rows in the editions' style
 (kind · title · date, place ↗), as Stripe Press lists an author's podcast and website:
 
-- **Matched automatically** from sanhobooks.com's posts (`lib/sanho/catalog.ts`): posts in "Sự kiện" (events
+- **Matched automatically** from sanhobooks.com's posts (by the stand-in, `lib/mock-api/source.ts`; the API
+  sends them as the detail's `links`): posts in "Sự kiện" (events
   San Hô hosted; the date and city are read from the post), "Điểm sách" and "News" that name the book's title
   (two words or more, matched whole, accents ignored) or link to its product page. Events come first, then
   newest first; at most six.
-- **Added by hand** in `lib/sanho/links.ts`, keyed by product id, for what lives elsewhere: a podcast episode,
+- **Added by hand** in `lib/mock-api/seeds/links.ts`, keyed by product id, for what lives elsewhere: a podcast episode,
   a recording of a launch, a Facebook event, the author's website. These are listed first.
 
 When a book has no author bio but has links, the section is called "Sự kiện & bài viết".
@@ -766,7 +829,8 @@ When a book has no author bio but has links, the section is called "Sự kiện 
 
 `/dieu-khoan` (terms of use), `/bao-mat` (privacy and personal data), `/doi-tra` (returns and refunds) and
 `/van-chuyen` (payment and delivery) are static pages outside the 3D experience, linked from the footer and the
-cart. Their text lives in `lib/legal.ts`. It builds on the policies published on sanhobooks.com, using San
+cart. Their text comes from the API (`GET /store/pages/{slug}`); the stand-in's is in
+`lib/mock-api/seeds/legal.ts`. It builds on the policies published on sanhobooks.com, using San
 Hô's own terms for returns, fees and delivery times, and is written to what Vietnamese law asks of a shop
 that sells online:
 

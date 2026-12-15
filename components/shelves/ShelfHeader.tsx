@@ -3,20 +3,22 @@ import { MotifMark } from "@/components/marks/MotifMark";
 import { PageLink } from "@/components/transitions/PageLink";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import { SHELVES, SHELVES_PATH, shelfBySlug, shelfPath, type ShelfSlug } from "@/lib/sanho/shelves";
+import { getShelves, getSiteSettings } from "@/lib/data/site";
+import { SHELVES_PATH, shelfBySlug, shelfPath, type ShelfSlug } from "@/lib/sanho/shelves";
 import { BLOG_PATH } from "@/lib/site";
 import { CartLink } from "./CartLink";
 import { HeadHeight } from "./HeadHeight";
 
 /** The shelves' pages' bar: the shop's name (home), Điểm sách, the cart, and every shelf, each with its creature. */
-export function ShelfHeader({ current }: { current: ShelfSlug | null }) {
+export async function ShelfHeader({ current }: { current: ShelfSlug | null }) {
+  const [shelves, site] = await Promise.all([getShelves(), getSiteSettings()]);
   return (
     <header className="legal-nav shelf-head">
       <HeadHeight />
       <div className="legal-bar">
         <PageLink href="/" className="nav-brand font-mono text-[17px] uppercase leading-none tracking-[0.03em] md:text-[20px]">
           <CoralMark className="nav-mark" />
-          San Hô Books
+          {site.name}
         </PageLink>
         <div className="flex items-center gap-4">
           <PageLink href={BLOG_PATH} className="t-label hidden underline-offset-4 hover:underline min-[640px]:inline">
@@ -25,7 +27,7 @@ export function ShelfHeader({ current }: { current: ShelfSlug | null }) {
           <PageLink href="/" className="t-label hidden min-[480px]:inline">
             ← {upper("Về trang chủ")}
           </PageLink>
-          <CartLink backTitle={(current && shelfBySlug(current)?.title) || "Tủ sách"} />
+          <CartLink backTitle={(current && shelfBySlug(current, shelves)?.title) || copy.shelvesPage.backTitle} />
         </div>
       </div>
       <nav aria-label="Tủ sách" className="legal-tabs">
@@ -33,7 +35,7 @@ export function ShelfHeader({ current }: { current: ShelfSlug | null }) {
           [ {upper("Tủ sách")} ]
         </PageLink>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {SHELVES.map((s) => (
+          {shelves.map((s) => (
             <PageLink
               key={s.slug}
               href={shelfPath(s.slug)}

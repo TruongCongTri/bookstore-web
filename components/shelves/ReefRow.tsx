@@ -3,7 +3,7 @@ import { PageLink } from "@/components/transitions/PageLink";
 import { MotifMark } from "@/components/marks/MotifMark";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import { SHELVES, shelfPath, type ShelfSlug } from "@/lib/sanho/shelves";
+import { shelfPath, type Shelf, type ShelfSlug } from "@/lib/sanho/shelves";
 
 /**
  * The rest of the reef (every shelf but `except`), read as the site's other lists are (the reef's own page, a
@@ -12,16 +12,19 @@ import { SHELVES, shelfPath, type ShelfSlug } from "@/lib/sanho/shelves";
  * water from the left, the creature turns and draws itself again, the name steps in and "Vào tủ sách" types itself in.
  */
 export function ReefRow({
+  shelves: all,
   counts,
   except = null,
   bookColours = false,
 }: {
+  /** The reef (`GET /store/shelves`): the server's, or the site data's in the browser. */
+  shelves: readonly Shelf[];
   counts: Partial<Record<ShelfSlug, number>>;
   except?: ShelfSlug | null;
   /** On a page that "Màu sách" dresses in a book's colours (the home page): the creatures are drawn in its ink. */
   bookColours?: boolean;
 }) {
-  const shelves = SHELVES.filter((s) => s.slug !== except);
+  const shelves = all.filter((s) => s.slug !== except);
   return (
     <ul className={bookColours ? "reef-row reef-row--book-colours" : "reef-row"}>
       {shelves.map((s, i) => (

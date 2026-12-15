@@ -1,7 +1,7 @@
 /**
- * Browser-side image helpers for building book textures from the store's
- * product photos. sanhobooks.com serves images with
- * `Access-Control-Allow-Origin: *`, so they can be read back from a canvas.
+ * Browser-side image helpers for building book textures from the API's
+ * pictures (served with `Access-Control-Allow-Origin: *`, so they can be
+ * read back from a canvas).
  */
 
 export interface RGB {
@@ -9,6 +9,13 @@ export interface RGB {
   g: number;
   b: number;
 }
+
+/** Where the API's pictures are (`NEXT_PUBLIC_IMAGE_SOURCES`, as next.config.ts reads it): the optimizer takes these. */
+const SOURCES = (process.env.NEXT_PUBLIC_IMAGE_SOURCES || "sanhobooks.com/wp-content/uploads")
+  .split(",")
+  .map((s) => s.trim().replace(/^https:\/\//, "").replace(/\/+$/, ""))
+  .filter(Boolean)
+  .map((s) => `https://${s}/`);
 
 /** Widths Next's image optimizer serves (its default device and image sizes). */
 const OPTIMIZER_WIDTHS = [256, 384, 640, 750, 828, 1080, 1200, 1920];
@@ -18,11 +25,11 @@ const OPTIMIZER_WIDTHS = [256, 384, 640, 750, 828, 1080, 1200, 1920];
  * resized to about `width` px and re-encoded as WebP — the store's PNG
  * mockups shrink from up to megabytes to tens of kilobytes, so they download
  * and decode far quicker and take less memory on the way. Same-origin, so it
- * reads back from a canvas without CORS. Only the store's uploads (the hosts
- * next.config allows); anything else is used as it is.
+ * reads back from a canvas without CORS. Only the API's pictures (the
+ * sources next.config allows); anything else is used as it is.
  */
 export function sized(url: string, width: number) {
-  if (!/^https:\/\/sanhobooks\.com\/wp-content\/uploads\//.test(url)) return url;
+  if (!SOURCES.some((s) => url.startsWith(s))) return url;
   const w = OPTIMIZER_WIDTHS.find((s) => s >= width) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
   return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
 }

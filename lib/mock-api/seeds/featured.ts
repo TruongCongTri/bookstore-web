@@ -1,5 +1,5 @@
-import { isOnShelf, shelfBySlug, type ShelfSlug } from "./shelves";
-import type { Book } from "./types";
+import type { ProductRecord as Book } from "../records";
+import { isOnShelf, SHELVES } from "./shelves";
 
 /**
  * The home page's highlighted books ("Sách mới & nổi bật", the tour at the
@@ -17,7 +17,7 @@ import type { Book } from "./types";
  * A Giới book is on its category's shelf too, so it can be chosen there; it
  * still wears the seahorse on its own page.
  */
-export const HIGHLIGHTS: { shelf: ShelfSlug; book: string | null }[] = [
+export const HIGHLIGHTS: { shelf: string; book: string | null }[] = [
   { shelf: "gioi", book: "bay-nguoi-chong-cua-evelyn-hugo" },
   { shelf: "van-hoc", book: "thu-quan-anh-trang" },
   { shelf: "phi-hu-cau", book: "khi-co-the-noi-khong" },
@@ -29,7 +29,7 @@ export const HIGHLIGHTS: { shelf: ShelfSlug; book: string | null }[] = [
 /** A highlighted book and the shelf whose section it is. */
 export interface Highlight {
   book: Book;
-  shelf: ShelfSlug;
+  shelf: string;
 }
 
 /**
@@ -43,22 +43,22 @@ export function pickHighlights(books: Book[]): Highlight[] {
   const picked: Highlight[] = [];
   const taken = new Set<number>();
   for (const { shelf: slug, book } of HIGHLIGHTS) {
-    const shelf = shelfBySlug(slug);
+    const shelf = SHELVES.find((s) => s.slug === slug);
     if (!shelf) continue;
     let pick: Book | undefined;
     if (book) {
       const b = books.find((x) => x.slug === book);
       const instead = `the newest book in stock on ${shelf.title} is highlighted instead`;
-      if (!b) console.warn(`lib/sanho/highlights.ts: no book at /book/${book}; ${instead}.`);
-      else if (!ready(b)) console.warn(`lib/sanho/highlights.ts: /book/${book} is ${b.comingSoon ? "not out yet" : "sold out"}; ${instead}.`);
-      else if (taken.has(b.id)) console.warn(`lib/sanho/highlights.ts: /book/${book} is chosen twice; ${instead}.`);
-      else if (!isOnShelf(shelf, b)) console.warn(`lib/sanho/highlights.ts: /book/${book} isn't on ${shelf.title}; ${instead}.`);
+      if (!b) console.warn(`lib/mock-api/seeds/featured.ts: no book at /book/${book}; ${instead}.`);
+      else if (!ready(b)) console.warn(`lib/mock-api/seeds/featured.ts: /book/${book} is ${b.comingSoon ? "not out yet" : "sold out"}; ${instead}.`);
+      else if (taken.has(b.id)) console.warn(`lib/mock-api/seeds/featured.ts: /book/${book} is chosen twice; ${instead}.`);
+      else if (!isOnShelf(shelf, b)) console.warn(`lib/mock-api/seeds/featured.ts: /book/${book} isn't on ${shelf.title}; ${instead}.`);
       else pick = b;
     }
     const free = (b: Book) => ready(b) && !taken.has(b.id);
     pick ??= books.find((b) => free(b) && b.shelf === slug) ?? books.find((b) => free(b) && isOnShelf(shelf, b));
     if (!pick) {
-      console.warn(`lib/sanho/highlights.ts: nothing on ${shelf.title} is in stock; the tour has no section for it.`);
+      console.warn(`lib/mock-api/seeds/featured.ts: nothing on ${shelf.title} is in stock; the tour has no section for it.`);
       continue;
     }
     picked.push({ book: pick, shelf: slug });

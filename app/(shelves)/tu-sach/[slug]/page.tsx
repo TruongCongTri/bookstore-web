@@ -13,25 +13,44 @@ import { ReturnHere } from "@/components/shelves/ShelfScroll";
 import { ReefRow } from "@/components/shelves/ReefRow";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import { getBooks } from "@/lib/sanho/catalog";
-import { SHELF_PAGES, shelfBooks, type ShelfPageCopy } from "@/lib/sanho/shelfPages";
-import { booksOn, shelfBySlug, shelfPath, SHELF_SLUGS, SHELVES, SHELVES_PATH, type Shelf } from "@/lib/sanho/shelves";
+import { getCatalog } from "@/lib/data/books";
+import { getShelfPage, getShelves, getSiteSettings } from "@/lib/data/site";
+import { shelfBooks, type ShelfPageCopy } from "@/lib/sanho/shelfPages";
+import { booksOn, shelfPath, SHELVES_PATH, type Shelf } from "@/lib/sanho/shelves";
 import type { Book } from "@/lib/sanho/types";
-import { jsonLd, OG_BASE } from "@/lib/site";
+import { jsonLd, ogBase } from "@/lib/site";
 import { shelfJsonLd } from "@/lib/structuredData";
 import { getCopyrightYear } from "@/lib/year";
 
+/**
+ * Rendered again whenever the backend's webhook expires what it shows, and then Next renders it as for an address
+ * it doesn't know, where the URL read in the root layout (TransitionDriver) leaves no static shell. Allowed here:
+ * the page renders in full instead of failing, and a page known at build time is still prerendered whole.
+ */
+export const instant = false;
+
 /** Every shelf is prerendered (and refreshed with the catalogue); any other address is a 404. */
-export function generateStaticParams() {
-  return SHELF_SLUGS.map((slug) => ({ slug }));
+export async function generateStaticParams() {
+  const shelves = await getShelves();
+  return shelves.map((s) => ({ slug: s.slug }));
+}
+
+/**
+ * The shelf at `/tu-sach/<slug>` with its page; null for none. Looked up in
+ * the cached reef first, so an address that isn't a shelf never reaches the
+ * API, or its cache.
+ */
+async function findShelfPage(slug: string) {
+  const shelves = await getShelves();
+  return shelves.some((s) => s.slug === slug) ? getShelfPage(slug) : null;
 }
 
 export async function generateMetadata({ params }: PageProps<"/tu-sach/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const shelf = shelfBySlug(slug);
-  if (!shelf) return {};
-  const books = booksOn(shelf, await getBooks());
-  const page = SHELF_PAGES[shelf.slug];
+  const [page, all, site] = await Promise.all([findShelfPage(slug), getCatalog(), getSiteSettings()]);
+  if (!page) return {};
+  const shelf = page;
+  const books = booksOn(shelf, all);
   const path = shelfPath(shelf.slug);
   const title = `${shelf.title} — ${shelf.tagline.replace(/[.:]$/, "")}`;
   const cover = books[0]?.cover;
@@ -44,12 +63,12 @@ export async function generateMetadata({ params }: PageProps<"/tu-sach/[slug]">)
       shelf.name,
       shelf.english,
       `sách ${shelf.name.toLowerCase()}`,
-      "San Hô Books",
+      site.name,
       ...books.slice(0, 8).map((b) => b.title),
     ],
     alternates: { canonical: path },
     openGraph: {
-      ...OG_BASE,
+      ...ogBase(site),
       type: "website",
       url: path,
       title,
@@ -94,23 +113,25 @@ function ShelfWaiting() {
 
 async function ShelfBody({ params }: { params: PageProps<"/tu-sach/[slug]">["params"] }) {
   const { slug } = await params;
-  const shelf = shelfBySlug(slug);
-  if (!shelf) notFound();
-  const all = await getBooks();
+  const [page, shelves, all, site] = await Promise.all([findShelfPage(slug), getShelves(), getCatalog(), getSiteSettings()]);
+  if (!page) notFound();
+  // The page is the shelf, with its copy.
+  const shelf: Shelf = page;
   const books = booksOn(shelf, all);
-  const page = SHELF_PAGES[shelf.slug];
-  const counts = Object.fromEntries(SHELVES.map((s) => [s.slug, booksOn(s, all).length]));
+  const counts = Object.fromEntries(shelves.map((s) => [s.slug, booksOn(s, all).length]));
+  const number = `${shelves.findIndex((s) => s.slug === shelf.slug) + 1}/${shelves.length}`;
+  const kin = shelf.kids ? shelves.filter((s) => s.kids && s.slug !== shelf.slug) : [];
 
   return (
     <div data-shelf={shelf.slug}>
       <ShelfHeader current={shelf.slug} />
       <main>
         {shelf.slug === "song-ngu" ? (
-          <SplitHero shelf={shelf} page={page} count={books.length} />
+          <SplitHero shelf={shelf} page={page} count={books.length} number={number} />
         ) : (
-          <Hero shelf={shelf} page={page} books={books} />
+          <Hero shelf={shelf} page={page} books={books} number={number} />
         )}
-        <Why shelf={shelf} page={page} counts={counts} />
+        <Why shelf={shelf} page={page} counts={counts} kin={kin} />
 
         {/* The books on a 3D shelf, as the home page's, with "Tìm sách"'s search, filters and sort under it. */}
         <section className="shelf-section" aria-labelledby="shelf-books">
@@ -121,7 +142,7 @@ async function ShelfBody({ params }: { params: PageProps<"/tu-sach/[slug]">["par
               </h2>
             </div>
           </div>
-          <ShelfBrowser shelf={shelf.slug} books={shelfBooks(shelf, books)} label={shelf.title} backTitle={shelf.title} />
+          <ShelfBrowser shelf={shelf.slug} books={shelfBooks(shelf, books, page.labels)} label={shelf.title} backTitle={shelf.title} />
         </section>
 
         <section className="shelf-section shelf-pad pb-32" aria-labelledby="shelf-others">
@@ -133,24 +154,23 @@ async function ShelfBody({ params }: { params: PageProps<"/tu-sach/[slug]">["par
               {upper(copy.catalog.allShelves)} →
             </PageLink>
           </div>
-          <ReefRow counts={counts} except={shelf.slug} />
+          <ReefRow shelves={shelves} counts={counts} except={shelf.slug} />
         </section>
       </main>
       <ReturnHere />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: jsonLd(shelfJsonLd(shelf, books, page.seo)),
+          __html: jsonLd(shelfJsonLd(site, shelf, books, page.seo)),
         }}
       />
     </div>
   );
 }
 
-const number = (shelf: Shelf) => `${SHELVES.indexOf(shelf) + 1}/${SHELVES.length}`;
 
 /** The opening: the shelf's name in its creature's water, and the creature, drawn to say what it means. */
-function Hero({ shelf, page, books }: { shelf: Shelf; page: ShelfPageCopy; books: Book[] }) {
+function Hero({ shelf, page, books, number }: { shelf: Shelf; page: ShelfPageCopy; books: Book[]; number: string }) {
   const art =
     shelf.slug === "gioi" ? (
       <SeahorseArt />
@@ -171,7 +191,7 @@ function Hero({ shelf, page, books }: { shelf: Shelf; page: ShelfPageCopy; books
     <section className="shelf-hero shelf-pad" aria-labelledby="shelf-title">
       <div className="shelf-hero-text">
         <p className="t-label text-[11px]">
-          [ {upper("Tủ sách")} {number(shelf)} · {upper(shelf.creature)} ]
+          [ {upper("Tủ sách")} {number} · {upper(shelf.creature)} ]
         </p>
         <h1 id="shelf-title" className="t-display shelf-title">
           {shelf.title}
@@ -203,13 +223,13 @@ function HeroMeta({ count }: { count: number }) {
 }
 
 /** Song ngữ: the opening in two waters, Vietnamese and English side by side, the two fish going round between them. */
-function SplitHero({ shelf, page, count }: { shelf: Shelf; page: ShelfPageCopy; count: number }) {
+function SplitHero({ shelf, page, count, number }: { shelf: Shelf; page: ShelfPageCopy; count: number; number: string }) {
   const en = page.en;
   return (
     <section className="shelf-hero shelf-hero--split" aria-labelledby="shelf-title">
       <div className="shelf-hero-text shelf-pad">
         <p className="t-label text-[11px]">
-          [ {upper("Tủ sách")} {number(shelf)} · {upper(shelf.creature)} ]
+          [ {upper("Tủ sách")} {number} · {upper(shelf.creature)} ]
         </p>
         <h1 id="shelf-title" className="t-display shelf-title">
           {shelf.title}
@@ -219,7 +239,7 @@ function SplitHero({ shelf, page, count }: { shelf: Shelf; page: ShelfPageCopy; 
       </div>
       {en && (
         <div className="shelf-hero-text shelf-pad" lang="en">
-          <p className="t-label text-[11px]">[ Shelf {number(shelf)} · Two fish ]</p>
+          <p className="t-label text-[11px]">[ Shelf {number} · Two fish ]</p>
           <p className="t-display shelf-title">{en.title}</p>
           <p className="shelf-tagline">{en.tagline}</p>
         </div>
@@ -230,8 +250,7 @@ function SplitHero({ shelf, page, count }: { shelf: Shelf; page: ShelfPageCopy; 
 }
 
 /** "Vì sao là …?": why the creature, beside the creature itself. */
-function Why({ shelf, page, counts }: { shelf: Shelf; page: ShelfPageCopy; counts: Record<string, number> }) {
-  const kin = shelf.kids ? SHELVES.filter((s) => s.kids && s.slug !== shelf.slug) : [];
+function Why({ shelf, page, counts, kin }: { shelf: Shelf; page: ShelfPageCopy; counts: Record<string, number>; kin: Shelf[] }) {
   if (page.en) {
     return (
       <section className="shelf-why shelf-why--two shelf-pad" aria-labelledby="shelf-why">

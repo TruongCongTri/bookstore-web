@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { isFiltered, NO_FILTER, peopleOf, tagSlug, type FilterBook, type Price, type ShelfFilter, type Sort, type Stock } from "@/lib/catalogFilter";
+import { useSiteData } from "@/components/providers/SiteData";
+import { categoriesOf, isFiltered, NO_FILTER, peopleOf, stockOf, type FilterBook, type ShelfFilter } from "@/lib/catalogFilter";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
 
@@ -58,15 +59,23 @@ export function ShelfFilters({
     onChange(NO_FILTER, "push");
   };
 
-  // The categories among these books, the most common first (a shelf of one category has no row for them).
-  const tags = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const b of books) n.set(b.tag, (n.get(b.tag) ?? 0) + 1);
-    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "vi"));
-  }, [books]);
-
+  // Every option is read off these books (the categories, authors and translators among them, the most common first; a
+  // shelf of one category has no row for them) or comes from the shop (stock, price ranges, sorts), with how many of
+  // the books each would keep: worked out again only when the books or the options change.
+  const { filters: options } = useSiteData();
+  const tags = useMemo(() => categoriesOf(books), [books]);
   const authors = useMemo(() => peopleOf(books, "author"), [books]);
   const translators = useMemo(() => peopleOf(books, "translator"), [books]);
+  const stockCounts = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const b of books) n.set(stockOf(b), (n.get(stockOf(b)) ?? 0) + 1);
+    return options.availability.map((o) => n.get(o.match) ?? 0);
+  }, [books, options.availability]);
+  const priceCounts = useMemo(
+    () => options.priceRanges.map((r) => books.filter((b) => (r.min === null || b.price >= r.min) && (r.max === null || b.price <= r.max)).length),
+    [books, options.priceRanges],
+  );
+  const sorts = useMemo(() => options.sorts.map((s) => ({ key: s.slug, label: s.label })), [options.sorts]);
 
   const none = filtered && matches === 0;
 
@@ -97,18 +106,9 @@ export function ShelfFilters({
           <span className="cat-key">[ {upper(copy.catalog.category)} ]</span>
           <div className="cat-chips">
             <Chip on={!filter.tag} onClick={() => onChange({ tag: null }, "push")} label={copy.catalog.all} n={books.length} />
-            {tags.map(([t, n]) => {
-              const slug = tagSlug(t);
-              return (
-                <Chip
-                  key={t}
-                  on={filter.tag === slug}
-                  onClick={() => onChange({ tag: filter.tag === slug ? null : slug }, "push")}
-                  label={t}
-                  n={n}
-                />
-              );
-            })}
+            {tags.map((t) => (
+              <Chip key={t.slug} on={filter.tag === t.slug} onClick={() => onChange({ tag: filter.tag === t.slug ? null : t.slug }, "push")} label={t.name} n={t.n} />
+            ))}
           </div>
         </div>
       )}
@@ -129,8 +129,9 @@ export function ShelfFilters({
       <div className="cat-row" role="group" aria-label={copy.catalog.stock}>
         <span className="cat-key">[ {upper(copy.catalog.stock)} ]</span>
         <div className="cat-chips">
-          {(Object.keys(copy.catalog.stocks) as Stock[]).map((k) => (
-            <Chip key={k} on={filter.stock === k} onClick={() => onChange({ stock: k }, "push")} label={copy.catalog.stocks[k]} />
+          <Chip on={!filter.stock} onClick={() => onChange({ stock: null }, "push")} label={copy.catalog.all} />
+          {options.availability.map((o, k) => (
+            <Chip key={o.slug} on={filter.stock === o.slug} onClick={() => onChange({ stock: o.slug }, "push")} label={o.label} n={stockCounts[k]} />
           ))}
         </div>
       </div>
@@ -138,8 +139,9 @@ export function ShelfFilters({
       <div className="cat-row" role="group" aria-label={copy.catalog.price}>
         <span className="cat-key">[ {upper(copy.catalog.price)} ]</span>
         <div className="cat-chips">
-          {(Object.keys(copy.catalog.prices) as Price[]).map((k) => (
-            <Chip key={k} on={filter.price === k} onClick={() => onChange({ price: k }, "push")} label={copy.catalog.prices[k]} />
+          <Chip on={!filter.price} onClick={() => onChange({ price: null }, "push")} label={copy.catalog.anyPrice} />
+          {options.priceRanges.map((r, k) => (
+            <Chip key={r.slug} on={filter.price === r.slug} onClick={() => onChange({ price: r.slug }, "push")} label={r.label} n={priceCounts[k]} />
           ))}
         </div>
       </div>
@@ -164,9 +166,9 @@ export function ShelfFilters({
         <div className="flex flex-wrap items-center gap-3">
           <PickMenu
             label={copy.catalog.sort}
-            options={(Object.keys(copy.catalog.sorts) as Sort[]).map((k) => ({ key: k, label: copy.catalog.sorts[k] }))}
-            value={filter.sort}
-            onChange={(sort) => onChange({ sort }, "push")}
+            options={sorts}
+            value={filter.sort ?? options.defaultSort}
+            onChange={(sort) => onChange({ sort: sort === options.defaultSort ? null : sort }, "push")}
           />
           <button type="submit" className="cat-chip cat-go" disabled={none}>
             {upper(copy.catalog.show)} ↑

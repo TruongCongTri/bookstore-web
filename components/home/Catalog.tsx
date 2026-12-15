@@ -5,10 +5,11 @@ import { PageLink } from "@/components/transitions/PageLink";
 import { matchBooks, sameFilter, searchFromFilter, type ShelfFilter } from "@/lib/catalogFilter";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
-import { booksOn, SHELVES, SHELVES_PATH } from "@/lib/sanho/shelves";
+import { booksOn, SHELVES_PATH } from "@/lib/sanho/shelves";
 import type { Book } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
 import { ShelfFilters } from "@/components/bookshelf/ShelfFilters";
+import { useSiteData } from "@/components/providers/SiteData";
 import { ReefRow } from "@/components/shelves/ReefRow";
 import { CoralMark } from "./CoralMark";
 import { useHome, useHomeActions, useHomeStore } from "./store";
@@ -26,7 +27,8 @@ export function Catalog({ books, featuredCount }: { books: Book[]; featuredCount
   const filter = useHome((s) => s.filter);
   const order = useMemo(() => shelfOrder(books.length, featuredCount).order, [books.length, featuredCount]);
   const matches = useMemo(() => matchBooks(books, order, filter), [books, order, filter]);
-  const shelfCounts = useMemo(() => Object.fromEntries(SHELVES.map((s) => [s.slug, booksOn(s, books).length])), [books]);
+  const { site, shelves } = useSiteData();
+  const shelfCounts = useMemo(() => Object.fromEntries(shelves.map((s) => [s.slug, booksOn(s, books).length])), [shelves, books]);
 
   const apply = (patch: Partial<ShelfFilter>, how: "push" | "replace") => {
     const next = { ...store.get().filter, ...patch };
@@ -64,13 +66,13 @@ export function Catalog({ books, featuredCount }: { books: Book[]; featuredCount
       <nav aria-labelledby="home-shelves-title" className="mt-20 md:mt-24">
         <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-ink/35 pt-[9px]">
           <h3 id="home-shelves-title" className="t-label text-[11px]">
-            [ {upper(copy.catalog.shelves)} ]
+            [ {upper(copy.catalog.shelves(site.name))} ]
           </h3>
           <PageLink href={SHELVES_PATH} className="t-label text-[11px] underline underline-offset-4 hover:decoration-2">
             {upper(copy.catalog.allShelves)} →
           </PageLink>
         </div>
-        <ReefRow counts={shelfCounts} bookColours />
+        <ReefRow shelves={shelves} counts={shelfCounts} bookColours />
       </nav>
     </section>
   );

@@ -46,7 +46,7 @@ export function ShelfBooks({ shelf, books, hrefOf }: { shelf: ShelfSlug; books: 
               {b.comingSoon ? (
                 <p className="shelf-card-status">{copy.formats.soon}</p>
               ) : !b.inStock ? (
-                <p className="shelf-card-status">{copy.catalog.stocks.soldOut}</p>
+                <p className="shelf-card-status">{copy.catalog.soldOut}</p>
               ) : (
                 <Price value={b.price} regular={b.regularPrice} className="text-[19px]" />
               )}
