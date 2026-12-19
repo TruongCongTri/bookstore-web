@@ -366,8 +366,9 @@ export function BookShelf({
     if (!want || failed) return;
     let disposed = false;
     let scene: BookScene | null = null;
-    // A canvas of its own, dropped with the scene and its GPU context. The page outlives the scene: it scrolls away
-    // and back, and the router keeps it hidden (DOM and all) while another route shows, then shows it again on Back.
+    // A canvas of its own, dropped with the scene: the page's shelves share one GPU context, and each shows its
+    // frames on a canvas like this one (see sharedGl.ts). The page outlives the scene: it scrolls away and back,
+    // and the router keeps it hidden (DOM and all) while another route shows, then shows it again on Back.
     const canvas = document.createElement("canvas");
     canvas.className = "bookshelf-canvas";
     (async () => {
@@ -394,6 +395,7 @@ export function BookShelf({
             const b = sceneBooks[index];
             if (b) colors.current.set(b.id, color);
           },
+          shared: true,
         });
       } catch (err) {
         console.warn("WebGL unavailable: the shelf's books are listed instead.", err);

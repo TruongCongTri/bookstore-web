@@ -49,8 +49,9 @@ the interface's own words. The contract is `lib/api/contracts.ts`, and `docs/api
   - Each answer is checked to be the contract's envelope. Errors are problem documents, thrown as `ApiError`.
 - **The server's cache** (`lib/data/*`, `lib/api/cache.ts`) is one `"use cache"` function per resource, with tags
   and a profile from `next.config.ts`.
-  - The profiles: `catalog` refreshes hourly, `offers` every five minutes, `settings` daily. While the API is
-    down, a stale copy is served.
+  - The profiles: `catalog` refreshes hourly, `offers` every five minutes, `settings` daily. A refresh runs
+    behind the reader, who gets the copy the server has. That copy is kept for a day (a week for `settings`),
+    also while the API is down. A page nobody opened in that time is rendered while its reader waits.
   - The backend's webhook, `POST /api/revalidate` (signed with `REVALIDATE_SECRET`), expires tags the moment
     something is edited.
   - Every page is prerendered.
@@ -93,7 +94,9 @@ reads as a dive down that reef, and it ends on the endpaper.
     - the mark as a tint that leans away from the ink.
 - **The mark.** One geometry (`lib/coralMark.ts`) draws both the 3D endpapers (`canvasTextures.ts`) and the
   page's marks (`components/home/CoralMark.tsx`, an SVG in `currentColor`).
-  - **Growing.** It draws itself stroke by stroke from the centre out, then its polyps (the dots) open.
+  - **Growing.** It draws itself stroke by stroke from the centre out, then its polyps (the dots) open. A large
+    mark behind a section grows as one picture instead, uncovered from its centre out (MotifMark's `whole`; see
+    "Large marks" under "Performance").
   - **Swaying.** Large marks rock slowly, as in a current. Sway is off for reduced motion and on low-power
     devices.
   - **Where it appears:**
@@ -203,7 +206,8 @@ and cosine can differ in the last digit between the server and the browser, whic
   +", "+ Mở sách +"), the creature's reef behind it and the bottom bar ("[+]" into the cart, the price, "Đọc thử
   [+]", "Chi tiết [+]"). On the reef page each shelf gets a shorter one.
 - Its scene is made as the shelf comes near the screen and let go once it is far, so a page of six keeps three or
-  four. Each scene draws on a canvas of its own, made with it and dropped with it and its GPU context.
+  four. Each scene shows its frames on a canvas of its own, made with it and dropped with it. The page's scenes
+  share one GPU context (see "Performance" below).
 - Without WebGL (or JavaScript) the books are a grid of cards instead (`components/shelves/ShelfBooks.tsx`).
 - `ShelfFilters` is "Tìm sách"'s form (search, category, availability, price, sorting), on the home page and the
   shelf pages alike. `ShelfBrowser` puts a `BookShelf` and the form together and keeps the filters in the page's
@@ -288,7 +292,26 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   8), anisotropy, and texture sizes (spines 1024 / 768 / 512 px tall, covers, sharp covers kept, typeset backs,
   reader pages). `?quality=low|mid|high` forces one. The tier is also set on `<html data-perf>`: weak devices
   get no backdrop blurs over the canvas and no filters on the big artwork, which the compositor would redo every
-  frame.
+  frame, and they change page by a plain crossfade (see "Page transitions").
+- **Start-up.** What a first visit to the home page waits for:
+  - The first artwork and its title are in the page's HTML and paint with it, under the loading mark, not when
+    the scene is ready. The largest paint came at ~5 s on a laptop and on a phone and now comes at ~3.2 s; with
+    the CPU slowed four to six times, at 15–21 s and now at 5–8 s.
+  - The scene's code is asked for as soon as the stage's script runs, not once the page has hydrated.
+  - The room's light (three's `RoomEnvironment`, prefiltered) is baked by `scripts/bake-room-light.mjs` into
+    `components/three/roomLight.ts` and uploaded as it is (`roomLightMap.ts`). Made in the browser, it compiled
+    five shaders and drew some forty passes each time a scene started. Bake it again after upgrading three: the
+    scene warns in development when the revisions differ.
+  - The first frame's shaders compile in the background while the first pictures load, and no frame is drawn
+    until they have: a frame that draws with a shader still compiling waits for it. The open book's own shaders
+    compile when a book's page first shows.
+  - The row's covers (some seventy) wait until the tour's books have arrived and the page has had a moment, or
+    until the reader is half-way through the tour.
+
+  On a laptop the page's waits on the GPU's process as the scene starts went from 1.4–1.6 s in most runs to
+  ~0.7 s (what is left is the making of the WebGL context), and the scene is ready at ~3.9 s instead of ~4.8 s.
+  With the CPU slowed four to six times the scene is ready no sooner: there the page's own script and layout
+  come first.
 - **Resolution governor** (`BookScene.govern`). While the scene animates, the gaps between frames say whether
   the device keeps up. Under ~48 fps it draws a fifth fewer pixels a side; if frames got no quicker (a display
   capped at 30 fps, a busy CPU) the step is undone and it stops trying. Keeping up for a while, it tries a little
@@ -298,7 +321,11 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 - **Draw calls.** A board's four edges are one draw (not four), the page block drops its never-seen spine face
   and its endpapers aren't drawn while the book is shut, and closed books cast their shadows as plain boxes all
   in one instanced draw (a book's own parts cast only while it is open or its boards swing). The full shelf went
-  from ~1140 draws a frame to ~295.
+  from ~1140 draws a frame to ~295. A shut book is now one draw (`components/three/bookMesh.ts`): one mesh made
+  of the parts' geometry, with one material that moves each part to its place (the boards still swing on their
+  hinges) and picks each face's picture, tint and roughness in the shader. The parts themselves are drawn only
+  while a book lies open or shows an edition's effect. A render of the moving shelf went from 149 draws to 16
+  (in one traced run on a laptop, 58 → 90 fps), of the tour from 64 to 9, of the still tour from 14 to 3.
 - **Shadows on the backdrop.** The soft filter first takes five samples (the middle and four round the rim);
   where they agree — wholly lit, as most of the backdrop is, or wholly in shadow — that's the answer, and the
   full filter runs only in the penumbrae.
@@ -306,12 +333,54 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   near the selection, in hand, spun into the cart), the board insides and printed endpaper when it is first
   read. On a weak device only the tour's current book and its neighbours keep sharp covers. All 66 books' textures
   went from ~400 MB of GPU memory (plus ~300 MB of canvases) to ~80 MB on a strong device and ~40 MB on a weak one.
-- **Downloads.** The scene's images (covers, backs, sample pages) go through Next's image optimizer: resized to
-  what each texture needs and re-encoded as WebP (a store PNG mockup of 0.8–5.5 MB comes down to tens of KB), and
-  decoded off the main thread. The display font is self-hosted and cut to the glyphs, weights and widths the site
-  uses. A first visit to the home page went from ~13.6 MB to ~2 MB (images 12.1 → 1.2 MB, fonts 1.0 → 0.33 MB).
+- **One GPU context for a page's shelves** (`components/three/sharedGl.ts`). The reef page has six shelves, each
+  a scene. With a context each, every shelf scrolled to compiled its shaders again and made its own room light (a
+  fifth of a second of stall each on a laptop), and browsers keep only a handful of contexts. Now the scenes take
+  turns at one hidden WebGL canvas, and each copies its frame to a 2D canvas of its own. The GPU's name is asked
+  for once a page, not once a scene: the answer comes from the GPU's process, which is busy just then.
+- **Canvas textures** (`components/three/canvasUpload.ts`). Spines, typeset backs, page edges, endpapers, trimmed
+  covers and reader pages are drawn on 2D canvases. Chrome fills an sRGB texture from such a canvas by reading it
+  back to the CPU and converting it there, in the GPU's process, which holds up every frame meanwhile: 6 ms for a
+  spine, ~30 ms for a 686×1024 cover, 123 ms for a 1365×2048 one. So the canvas goes into a plain texture (a
+  copy on the GPU) and one pass draws that into the sRGB texture the material uses, converting in the shader.
+  Mipmaps are made from it as before, and the texels are the same on every level, at 1–4 ms a texture (12 ms for
+  the largest). Each is filled when its canvas is drawn, in the canvas work's own turn between frames (~1 ms of
+  the page's thread), not in the frame that first shows it. Measured on a laptop:
+  - Scrolling the reef's shelves in: 50–54 → 70 fps, longest frame ~360 → ~110 ms, frames over 50 ms 29–36 → 7–9.
+  - The tour's hand-off to the shelf: longest frame 390–520 → 80–100 ms. Closing the first book opened: 430–770
+    → ~95 ms.
+  - With the CPU slowed six times (a weak phone, emulated) none of these came out better or worse beyond the
+    runs' own spread. That emulation slows the page's thread only, not the GPU's process, where the cost was.
+- **Downloads.** The scene's images (covers, backs, sample pages) go through Next's image optimizer and are
+  decoded off the main thread. Each is resized to what its texture needs (a store PNG mockup of 0.8–5.5 MB comes
+  down to tens of KB). The artwork, sharp covers, backs and sample pages are also re-encoded, as AVIF or as WebP
+  where the browser doesn't take AVIF: the scene's requests say so, because the optimizer answers a script's
+  plain request in the picture's own format. The row's small covers are re-encoded too. A book takes its case's,
+  endpapers' and theme's colours from its cover where its design names none, and read off the picture as each
+  browser got it, a re-encoding gave a few books another colour (as AVIF, one slate case came out red). So they
+  are read once, by `scripts/bake-cover-colours.mjs`, and come with the book's design (`coverColors`). The
+  browser reads them itself only for a cover that script hasn't seen (see "Book designs"). The display font is
+  self-hosted and cut to the glyphs, weights and widths the site uses. A first visit to the home page went from
+  ~13.6 MB to ~2 MB (images 12.1 → 1.2 MB, fonts 1.0 → 0.33 MB). Measured again in December 2026, with 71 books
+  and until the row's covers are in: AVIF for the large pictures took it from 4.2 to 3.2 MB on a laptop and from
+  3.9 to 3.0 MB on a phone, and AVIF for the row's 71 covers (1.7 → 0.75 MB) to 2.3 MB and 2.1 MB.
+- **Large marks** (MotifMark's `whole`). A mark that draws itself stroke by stroke is repainted whole on every
+  frame of its growth. A small one costs little. The footer's coral (1180 px wide) took 1.6 s of the GPU
+  process's time each time it grew, and the other large marks 0.2–1.3 s each. So the eight large marks that sit
+  behind a section (the corners' corals, the footer's, the blog's, the shelf's reef, the cart card's, a book
+  page's two creatures) grow as one picture. The strokes are drawn once, into a layer of their own for as long
+  as the growth lasts, and a circle opening from the mark's centre uncovers them. One growth now costs the GPU
+  0.03–0.3 s.
+  - On most devices the circle's edge is soft: a mask, which the page's own thread repaints each frame (about
+    0.2 s over a growth, as the strokes took).
+  - On a weak device (`data-perf="low"`), and for the blog's coral, which grows while its page starts, the edge
+    is hard: a clip, which the compositor moves by itself whatever the page's thread is doing. With the CPU
+    slowed six times, the page's thread painted about half as much while the footer's coral grew.
+  - The small marks still draw stroke by stroke, each creature in its own order: the reef's ring and rows, the
+    shelves' opening art, the loading coral. They cost 0.1–0.6 s of the GPU's time each, and a shelf page's
+    opening creature about 1 s.
 - **Robustness.** A WebGL context lost to memory pressure (phones, backgrounded tabs) comes back on its own and
-  the scene redraws.
+  the scene redraws as it was: the room's light is uploaded again and every canvas texture filled again.
 
 ## Where things live
 
@@ -323,6 +392,7 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 | `app/(legal)/*`, `components/legal/LegalDoc.tsx` | The policy pages (`/dieu-khoan`, `/bao-mat`, `/doi-tra`, `/van-chuyen`), see "Policies" below. |
 | `components/three/pageReader.ts`, `readerPages.ts`, `lib/bookSound.ts`, `lib/paperSound.ts`, `lib/readingProgress.ts`, `components/home/ReaderBar.tsx` | Đọc thử: the 3D reader (pages, turning leaf), the pages (scans or typeset), the sounds (the paper's made sample by sample), where each book was left, the bar (see "Đọc thử" below). |
 | `components/three/quality.ts`, `app/fonts/` | Performance: the device's quality tier for the 3D scene; the self-hosted, subsetted display font (see "Performance" above). |
+| `components/three/bookMesh.ts`, `canvasUpload.ts`, `sharedGl.ts`, `roomLightMap.ts`, `roomLight.ts`, `scripts/bake-room-light.mjs` | Performance, in the scene: a shut book as one draw; canvases into textures without the read-back; one GPU context for a page's shelves; the baked room light, its data and the script that bakes it (see "Performance" above). |
 | `components/home/CartView.tsx` | The cart page's column and card (`/cart`) and the "−1 / × Bỏ khỏi giỏ" control beside a book in the pile; the 3D pile is drawn by `BookScene` (see "Cart" below). `lib/cart.ts` turns the cart (one id per copy) into lines. |
 | `components/home/ConfirmRemove.tsx`, `lib/cartFlight.ts`, `components/home/BuyControl.tsx` | The question before a book's copies all go out of the cart; the covers flying into the cart's button (and the count waiting for them); the bars' "[+]" with its quantity. |
 | `components/home/DetailStream.tsx` | Every book's detail page, one after another in shelf order (see "Book pages" below). |
@@ -334,8 +404,10 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 | `lib/mock-api/*` | The stand-in API, while `SANHO_API_URL` is unset: the store's products and posts (`source.ts`, `woo/`) and seeds for what the store doesn't hold (`seeds/`). |
 | `lib/mock-api/seeds/links.ts` | Podcasts, recordings and events about a book that the site's posts don't cover, keyed by product id. See "Book links" below. |
 | `lib/mock-api/seeds/designs.ts` | Each book's printed design (case, endpapers, page edges, artwork, theme colour, backdrop), keyed by product id. See "Book designs" below. |
+| `lib/mock-api/seeds/coverColours.ts`, `scripts/bake-cover-colours.mjs` | The two colours read off each book's cover, for a design that names none, keyed by product id; and the script that reads them. See "Book designs" below. |
 | `lib/mock-api/woo/normalize.ts` | Turns hand-written product copy ("Tác giả: …", "Khổ: 14,5 x 20,5 cm") into the API's records: title, author, size, pages → 3D dimensions, cover vs. gallery images, and the book page's sections ("Giới thiệu nội dung", "Sách phù hợp với ai?", "Trích …", "Về tác giả", print facts). |
-| `components/home/Stage.tsx` | The scroll stage: featured artwork panels, sticky canvas + title strip, scroll glide between sections, selection (click, queued arrow/wheel steps, drag with fling), intro and autoplay. |
+| `components/home/Stage.tsx` | The scroll stage: featured artwork panels, sticky canvas + title strip, scroll glide between sections, the climb from the shelf, the sections in the address, selection (click, queued arrow/wheel steps, drag with fling), intro and autoplay. |
+| `components/home/SmoothScroll.tsx`, `lib/homeSections.ts` | Lenis, for every page that glides (one per layout; it lets go when a link's page is placed; wheel and touch can be taken before it), and the home page's sections' names in the address (see "Sections in the address" below). |
 | `components/home/TitleMarquee.tsx` | The title strip. Snaps to the active book and glides there; the active title crossfades from italic to upright. |
 | `components/three/BookScene.ts` | The WebGL scene: the featured tour, the hand-off and the shelf row (see Motion below). |
 | `lib/shelf.ts` | Left-to-right order of the shelf, arranged so the tour's last book starts in the middle. |
@@ -364,10 +436,11 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
 - **Title strip.** Not scrubbed: it switches to the active title and glides there (0.5 s, ease-in-out) while the
   title swaps its italic for the upright cut with a skewed crossfade and its neighbours shift to make room.
 - **Hand-off.** The last featured book (the seed: Bách khoa's as shipped) carries the tour into the shelf.
-  The animation plays on its own clock, about 1.7 s in and 1.4 s out, however fast the page is scrolled. It
-  starts as soon as the page is heading that way: down past the point where the scroll would glide on to the
-  shelf, or back up past the point where it would glide back. If the scroll turns round mid-way, so does the
-  animation. Each part eases in and out:
+  The animation plays on its own clock, about 1.7 s in and 1.4 s out, however fast the page is scrolled. Coming
+  down, it starts as soon as the page is heading that way (past the point where the scroll would glide on to the
+  shelf): the tour's panel slides away and the row assembles on the shelf's own ground. Going back up, it runs
+  the other way round: the row comes down on the shelf's ground first, then the page goes on up (*the climb*,
+  below). If the scroll turns round mid-way, so does the animation. Each part eases in and out:
   - *In:* the seed drops from the tour, turns spine-out and settles into its place in the row. The rest of the
     catalogue rises in a wave outwards from the selected book. The row steps forward and the selected book
     turns cover-out.
@@ -379,6 +452,14 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
     the seed is in the middle, and only then does it lift out. The hand-off waits, row up, while the row glides
     (0.6–1.3 s, by distance). The title strip and the page's colours follow the book in the middle as it
     glides. A nearby choice skips the glide: the seed goes straight to or from its own place.
+  - *The climb (going up).* A wheel step or a swipe up, ↑ or Page Up, with the page at the shelf: the page stays
+    there while the row comes down (about 1.4 s, longer when the row first glides back to the seed), then glides
+    up to the tour's last section in 0.3–0.65 s, the seed held in the middle as its panel slides in under it.
+    Scrolling up from below (the catalogue), the page stops at the shelf first. Scrolling on up meanwhile waits;
+    scrolling down brings the row back up; scrolling during the last glide hands the page back to the reader.
+    The scrollbar, or a touch pan already moving the page, still takes the row down as the page goes. Not with
+    reduced motion. (`components/home/Stage.tsx`, "leaving the shelf, upwards": wheel and touch reach it
+    before Lenis through `useScrollGuard` in `components/home/SmoothScroll.tsx`.)
 - **The shelf keeps its selection.** Scroll up to the tour and back down, open a book's page and come back, or
   reload the page in the same tab: the book last chosen on the shelf comes out again. It is kept in
   `sessionStorage`, so a new tab starts on the seed.
@@ -625,7 +706,9 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   links and buttons the ring swells into a soft disc; over anything draggable (shelf, featured book, reviews
   reel) it becomes a solid disc labelled "Kéo" / "Xoay" that shrinks while dragging. It squeezes on press,
   hides over text fields (the system I-beam shows) and when the pointer leaves the window, and turns light
-  over the dark reviews section. Touch devices keep their own behaviour.
+  over the dark reviews section. Touch devices keep their own behaviour. What the pointer is over comes with
+  its own events; the page is asked only now and then, as a net (the question lays the page out in the middle
+  of a frame, and was asked every frame), and nothing is written once the ring has caught up with the pointer.
 - **Scrollbar.** With a mouse the native scrollbar is replaced by a thin thumb at the right edge that follows
   the smoothed scroll, shows while scrolling or when the pointer comes near, fades when idle, widens on hover,
   and can be dragged or clicked. Inner scroll areas get a thin native scrollbar in the same colour.
@@ -635,6 +718,35 @@ The page has to run smoothly on a strong laptop and on a weak, slow phone. What 
   last flush to the edges), neighbours peeking in at 55% until hovered, a 560 ms glide; cards wipe in from the
   left on first sight and the details slide across when the card changes. Drag, click a neighbour, or use the
   arrow keys. A card opens its post's page (see "Page transitions" below).
+
+## Sections in the address
+
+Each section of the home page has its own `#` in the address (`lib/homeSections.ts`):
+
+| Section | Address |
+| --- | --- |
+| The tour's sections, one per shelf | `/#tu-sach-gioi`, `/#tu-sach-van-hoc`, `/#tu-sach-phi-hu-cau`, `/#tu-sach-thieu-nhi`, `/#tu-sach-song-ngu`, `/#tu-sach-bach-khoa` (`tu-sach-` and the shelf's slug, from the API) |
+| Toàn bộ tủ sách (the shelf) | `/#toan-bo-tu-sach` |
+| Tìm sách | `/#tim-sach` |
+| Điểm sách & tin tức | `/#diem-sach` |
+| Chân trang | `/#chan-trang` |
+
+- **Following the scroll.** The address names the section on screen, the one the nav's label names. It is
+  replaced, not pushed, so scrolling adds no history entries, and only from the reader's first move on: a home
+  page opened plain stays plain. The filters' and the reader's parts of the address (`?the-loai=`,
+  `?doc-thu=`, `?trang=`) stay beside it.
+- **Written past the router.** The address is changed with the history entry's own state, which Next's router
+  passes over. A `replaceState` through the router counts as a navigation and cancels any under way: a link
+  followed while the page still glides through the sections would be dropped.
+- **Opening at a section.** An address with one opens the page there: the tour's sections and the shelf under
+  the title strip, the others under the nav. The sections' elements carry these ids, so the browser has the page
+  about there before the script runs; the stage then places it exactly and sets the scene as if scrolled there
+  (the row up at the shelf and below it, rising into place at the shelf itself; no intro or autoplay, except at
+  the first section). It keeps the section in place while the page above it settles (text as the fonts come in,
+  pictures, the footer's real height), until the reader moves the page or it has kept still for 2.5 s.
+- **Changing it.** A section typed into the address, Back and Forward between the page's own entries, and the
+  skip link (`#diem-sach`) go to that section at once. The home page's links to a place on it jump rather than
+  glide (Lenis's `anchors` is off there), so the browser and Lenis don't pull the page different ways.
 
 ## Page transitions
 
@@ -670,6 +782,12 @@ How each shelf opens:
   `runTransition`. Those start a view transition whose update is the router's push.
 - **Waiting for the page.** `TransitionDriver` sits in the root layout and reports when the address has changed.
   The transition then also waits for the new page's own content when it streams in, for 2.4 s at most.
+- **Where the new page opens.** At its top (or its `#section`), even when the page left was still gliding. Lenis
+  ignores the browser's scroll events while it eases, so left alone it carried the new page on to where the old
+  one was heading. Each layout's Lenis is made and taken down in the layout phase
+  (`components/home/SmoothScroll.tsx`), so one left for another layout stops in the commit that places the new
+  page; within a layout, Lenis lets go once the router has placed the page. Pages that place themselves (a
+  book's page, a shelf's page come back to) are not affected.
 - **Running.** The new page is then given its shared names (the review's picture and title) and the overlay of
   water or flood, and the crossing plays. The page animations are in CSS, keyed on `html[data-vt]`. The overlays
   are played from the script.
@@ -677,7 +795,8 @@ How each shelf opens:
   - Between pages with the sticky bar (the reef, the shelves, Điểm sách, the policies), the bar stays put and its
     contents crossfade.
   - Clicks go through to the page that is coming.
-  - With reduced motion every crossing is a plain 0.22 s crossfade.
+  - With reduced motion, or on a weak device (the `low` tier, see "Performance"), every crossing is a plain 0.22 s
+    crossfade.
   - Browsers without view transitions just change page.
 - **Handing off the creature.** The page's own creature stays hidden while the travelling one flies to it. It is
   then shown fully drawn in the same place, size, colour, turn and line, so the hand-off doesn't show.
@@ -690,6 +809,11 @@ How each shelf opens:
     instead of being cleared and set again mid-crossing.
   - The coral's growth masks are drawn once as 1024 px bitmaps while the browser is idle (`prepareTransitions`).
     As SVG masks, the browser re-rasterised them at every size, every frame.
+  - The words that ink in (a shelf's meaning, the footer's manifesto) get their pale start written on them before
+    their tweens are made. Left to read it, each tween asked the browser for its word's style just after the one
+    before had written its own, and the page was restyled once a word: 76 times in a crossing to a shelf, now 16.
+  - A weak device's crossfade is still a view transition: the page left stands still while the next is made.
+    Changing page without one was tried and came out slower, because the old page's own frames took the time.
 
 ## Book designs
 
@@ -736,6 +860,24 @@ on sanhobooks.com). A malformed entry (a colour like `"red"`, a size out of rang
 build with the book id and field; an entry whose id isn't in the store is reported as a warning (e.g. a book
 that isn't published yet). The colours in the 5921 entry were sampled from the store's photos and should be
 replaced with the print spec.
+
+**Colours read from the cover.** Where the table says a colour is read from the cover, it is read once, not in
+each visitor's browser. `lib/mock-api/seeds/coverColours.ts` holds two colours for each cover, beside the address
+of the cover they were read from: `edge`, along its spine side, and `main`, what fills most of it. The API sends
+them as the design's `coverColors`. `scripts/bake-cover-colours.mjs` writes that file. It reads every cover in a
+browser, with the site's own code, off the picture the 3D scene used to read (the store's format, 384 px wide),
+so the site has to be running:
+
+```bash
+node scripts/bake-cover-colours.mjs          # prints an address to open in a browser; the file is written when it has read every cover
+CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node scripts/bake-cover-colours.mjs   # opens Chrome itself, headless
+```
+
+The site is taken to be at `http://localhost:3000`; give another address as the argument. Run the script when the
+store has a new book or a new cover. Until then that book's colours are read in the browser, as all of them were
+before. That works, but a few covers give another colour from one browser to the next (2 in 71 as AVIF, 3 at a
+weak phone's smaller size). To give a book a particular colour, set `case`, `endpaper` or `theme` in
+`designs.ts`: those always win.
 
 ## SEO
 

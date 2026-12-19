@@ -7,6 +7,15 @@ type Mode = "default" | "link" | "grab" | "grabbing" | "disabled" | "text";
 
 const TEXT = 'input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]),textarea,select,[contenteditable="true"]';
 const LINK = 'a[href],button,[role="button"],[role="option"],[role="tab"],label,summary,[data-cursor="pointer"]';
+/**
+ * How often the page is asked what lies under a still pointer, ms: while it scrolls, and otherwise. A net only: the
+ * pointer's own events say what it is over (see `tick`).
+ */
+const ASK_SCROLLING_MS = 110;
+const ASK_MS = 320;
+/** The ring has arrived: this near the pointer (px) and this slow (px/s; below it the ring doesn't stretch). */
+const NEAR = 0.05;
+const SLOW = 16;
 
 /** What a press would do at `target`, from the page's own hints. */
 function modeAt(target: Element | null, pressed: boolean): { mode: Mode; label: string } {
@@ -70,6 +79,13 @@ export function CustomCursor() {
       mode: "" as Mode | "",
       label: "",
       tone: "",
+      /** The pointer's state is to be read again: something it depends on has changed. */
+      dirty: true,
+      /** When the page is next asked what is under the pointer, and when it last was (ms). */
+      askAt: 0,
+      askedAt: 0,
+      /** The ring has caught up with the pointer and nothing is written until it moves again. */
+      rest: false,
     };
 
     const setAttr = (name: string, on: boolean) => (on ? el.setAttribute(name, "") : el.removeAttribute(name));
@@ -79,6 +95,8 @@ export function CustomCursor() {
       s.x = e.clientX;
       s.y = e.clientY;
       s.target = e.target instanceof Element ? e.target : null;
+      s.dirty = true;
+      s.rest = false;
       if (!s.seen) {
         // First sighting: start the ring on the pointer instead of flying in.
         s.seen = true;
@@ -90,15 +108,32 @@ export function CustomCursor() {
         setAttr("data-visible", true);
       }
     };
+    /** The page moved or changed under a still pointer: the browser says what it is over now. */
+    const onOver = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || !(e.target instanceof Element)) return;
+      s.target = e.target;
+      s.dirty = true;
+    };
     const onDown = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
       s.pressed = true;
+      s.dirty = true;
       setAttr("data-pressed", true);
     };
     const onUp = () => {
       s.pressed = false;
+      s.dirty = true;
       setAttr("data-pressed", false);
     };
+    /** Something scrolled: ask sooner (should the browser not have said). */
+    const onScroll = () => {
+      s.askAt = Math.min(s.askAt, s.askedAt + ASK_SCROLLING_MS);
+    };
+    // The 3D scenes' hints (a book under the pointer, a drag) are written on <html>.
+    const hints = new MutationObserver(() => {
+      s.dirty = true;
+    });
+    hints.observe(html, { attributes: true, attributeFilter: ["data-cursor", "data-cursor-label"] });
     const onLeave = (e: MouseEvent) => {
       if (e.relatedTarget) return;
       s.visible = false;
@@ -112,10 +147,20 @@ export function CustomCursor() {
     const tick = (_time: number, deltaMs: number) => {
       const dt = Math.min(0.05, Math.max(0.001, deltaMs / 1000));
 
-      // State: re-read every frame, as the page's hints change under a still pointer.
+      // State. What the pointer is over comes with its events: a move, or the page moving under it (`pointerover`).
+      // The page itself is asked only now and then, as a net (the question lays the page out, in the middle of a
+      // frame: every frame, it was the cursor's whole cost), and at once if what it was over has left the page.
       if (s.visible) {
-        // What's under the pointer now (the page may have scrolled under a still mouse).
-        s.target = document.elementFromPoint(s.x, s.y) ?? s.target;
+        const now = performance.now();
+        if (now >= s.askAt || (s.target && !s.target.isConnected)) {
+          s.askedAt = now;
+          s.askAt = now + ASK_MS;
+          s.target = document.elementFromPoint(s.x, s.y) ?? s.target;
+          s.dirty = true;
+        }
+      }
+      if (s.visible && s.dirty) {
+        s.dirty = false;
         const { mode, label } = modeAt(s.target, s.pressed);
         if (mode !== s.mode) {
           s.mode = mode;
@@ -133,7 +178,18 @@ export function CustomCursor() {
         }
       }
 
-      // The ring trails the pointer (critically damped); the dot doesn't.
+      // The ring trails the pointer (critically damped); the dot doesn't. Once it has caught up, nothing is written
+      // until the pointer moves again.
+      if (s.rest) return;
+      if (Math.abs(s.x - s.rx) < NEAR && Math.abs(s.y - s.ry) < NEAR && Math.hypot(s.vx, s.vy) < SLOW) {
+        s.rest = true;
+        s.rx = s.x;
+        s.ry = s.y;
+        s.vx = s.vy = 0;
+        dot.style.transform = ring.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`;
+        stretcher.style.transform = "";
+        return;
+      }
       const k = reduced ? 1 : 1 - Math.exp(-dt * 16);
       const px = s.rx;
       const py = s.ry;
@@ -156,6 +212,8 @@ export function CustomCursor() {
     };
 
     window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerover", onOver, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("pointerdown", onDown, { passive: true });
     window.addEventListener("pointerup", onUp, { passive: true });
     window.addEventListener("pointercancel", onUp, { passive: true });
@@ -165,7 +223,10 @@ export function CustomCursor() {
 
     return () => {
       gsap.ticker.remove(tick);
+      hints.disconnect();
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerover", onOver);
+      window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);

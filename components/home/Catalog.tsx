@@ -5,6 +5,7 @@ import { PageLink } from "@/components/transitions/PageLink";
 import { matchBooks, sameFilter, searchFromFilter, type ShelfFilter } from "@/lib/catalogFilter";
 import { copy } from "@/lib/copy";
 import { upper } from "@/lib/format";
+import { HOME_ANCHORS } from "@/lib/homeSections";
 import { booksOn, SHELVES_PATH } from "@/lib/sanho/shelves";
 import type { Book } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
@@ -40,10 +41,10 @@ export function Catalog({ books, featuredCount }: { books: Book[]; featuredCount
   };
 
   return (
-    <section id="home-catalog" aria-labelledby="home-catalog-title" className="relative z-[25] bg-surface px-2 pb-20 pt-[13px] md:px-4">
+    <section id={HOME_ANCHORS.catalog} aria-labelledby="home-catalog-title" className="relative z-[25] bg-surface px-2 pb-20 pt-[13px] md:px-4">
       <div className="coral-corner coral-corner--catalog" aria-hidden>
         <div>
-          <CoralMark grow sway />
+          <CoralMark grow whole sway />
         </div>
       </div>
       <div className="border-t border-ink/35 pt-[9px]">

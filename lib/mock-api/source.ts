@@ -3,6 +3,7 @@ import type { BookLink, ImageAsset } from "@/lib/api/contracts";
 import { TAGS } from "@/lib/api/cache";
 import { backoff } from "@/lib/api/errors";
 import type { BlogRecord, ProductRecord } from "./records";
+import { COVER_COLOURS } from "./seeds/coverColours";
 import { BOOK_DESIGNS, checkDesign } from "./seeds/designs";
 import { ENGLISH_TITLES } from "./seeds/englishTitles";
 import { BOOK_LINKS } from "./seeds/links";
@@ -57,6 +58,7 @@ export async function loadProducts(): Promise<ProductRecord[]> {
   const books = raws
     .map(normalizeProduct)
     .map(withDesign)
+    .map(withCoverColours)
     .map((b) => ({ ...b, englishTitle: ENGLISH_TITLES[b.id] ?? null, shelf: shelfOf(b) }));
   uniqueSlugs(books, raws);
   for (const id of Object.keys(BOOK_DESIGNS)) {
@@ -155,6 +157,16 @@ function linksFor(book: ProductRecord, articles: Article[]): BookLink[] {
 /** An image given by path or URL, used as is at every size. */
 export function artImage(src: string, alt: string): ImageAsset {
   return { src, width: 0, height: 0, alt, sm: src, lg: src };
+}
+
+/**
+ * Applies the book's entry in `seeds/coverColours.ts`: the colours read off its cover — while that is still its
+ * cover. (A book not listed there, or one with a new cover since, has none: the browser reads them itself until
+ * scripts/bake-cover-colours.mjs is run again.)
+ */
+function withCoverColours(book: ProductRecord): ProductRecord {
+  const read = COVER_COLOURS[book.id];
+  return read && read.cover === book.cover.sm ? { ...book, coverColors: { edge: read.edge, main: read.main } } : book;
 }
 
 /** Applies the book's entry in `seeds/designs.ts`: its printed size, and the design itself. */

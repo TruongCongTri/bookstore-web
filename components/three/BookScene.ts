@@ -1,13 +1,16 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { hexToRgb } from "@/lib/color";
 import type { BookDesign } from "@/lib/sanho/types";
 import { shelfOrder } from "@/lib/shelf";
-import { coverColour, fitImage, freePicture, loadImage, scanCover, shade, sized, trimCover, type Picture, type RGB } from "./imageTools";
+import { BookMaterial, bookGeometries } from "./bookMesh";
+import { CanvasUploads } from "./canvasUpload";
+import { coverColours, fitImage, freePicture, loadImage, scanCover, shade, sized, trimCover, type Picture, type RGB } from "./imageTools";
 import { drawBack, drawBackCover, drawFlyleaf, drawPageEdges, drawPastedown, drawSpine, withHinge } from "./canvasTextures";
 import { PageReader, type ReaderEvent } from "./pageReader";
 import { guessQuality, refineQuality, type Quality } from "./quality";
 import { readerFaces, type ReaderBook } from "./readerPages";
+import { roomLight } from "./roomLightMap";
+import { borrowGl, returnGl, type SharedGl } from "./sharedGl";
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
@@ -203,6 +206,12 @@ interface Entry {
   parts: Hardcover;
   /** Every mesh of the book (picking, shadows). */
   meshes: THREE.Mesh[];
+  /**
+   * The whole book as one mesh, drawn in one call (see bookMesh.ts), and whether it is what shows: its parts are
+   * drawn instead only while it lies open to be read or shows an edition's effect.
+   */
+  one: THREE.Mesh<THREE.BufferGeometry, BookMaterial>;
+  inOne: boolean;
   cover: THREE.MeshStandardMaterial;
   spine: THREE.MeshStandardMaterial;
   back: THREE.MeshStandardMaterial;
@@ -582,6 +591,9 @@ if (uFxSeam > 0.002 && uFxSeam < 0.998) {
 #endif
 `;
 
+/** A box round the spine's half tube (which spans −1..0 across and ±1 deep), in the spine's own space: its shadow. */
+const SPINE_BOX = new THREE.Matrix4().makeScale(1, 1, 2).setPosition(-0.5, 0, 0);
+
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOutQuad = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
@@ -678,11 +690,26 @@ export class BookScene {
    */
   private gov = { last: 0, drawn: false, samples: [] as number[], sum: 0, judging: false, before: 0, from: 0, ceiling: Infinity, good: 0, capped: false };
   /**
-   * Closed books cast their shadows as plain boxes, all in one draw (a book's
-   * own parts cast only while it is open or its boards swing): one shadow
-   * draw for the whole shelf instead of a dozen per book.
+   * Books cast their shadows as plain boxes, all in one draw: one box round a
+   * shut book, one a part round a book whose boards swing (a book's own parts
+   * cast only while it lies open to be read, among its leaves' shadows). One
+   * shadow draw for the whole shelf instead of a dozen per book. They are in
+   * the shadow's picture only (a layer the key light's camera sees and the
+   * scene's doesn't), drawn with `depth`.
    */
   private shadowBoxes: THREE.InstancedMesh;
+  private depth = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
+  /** The room's light from all round (see roomLightMap.ts). */
+  private room: THREE.WebGLCubeRenderTarget;
+  /**
+   * A shelf among a page's shelves: the renderer is one they share (see sharedGl.ts), and the frame drawn there is
+   * copied to `screen`, this scene's own canvas in the page. Null for a scene with a context of its own (the home
+   * stage's).
+   */
+  private gl: SharedGl | null = null;
+  private screen: CanvasRenderingContext2D | null = null;
+  /** Every canvas drawn here becomes a texture through this (see canvasUpload.ts). */
+  private uploads: CanvasUploads;
   private boxLocal = new THREE.Matrix4();
   private boxWorld = new THREE.Matrix4();
   private scene = new THREE.Scene();
@@ -720,6 +747,13 @@ export class BookScene {
   })();
   /** Half a tube (open, around −x): the rounded spine of the case. */
   private spineGeometry = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, Math.PI, Math.PI);
+  /**
+   * Every book's parts as one mesh, drawn in one call (see bookMesh.ts): shut, and with the page block's first and
+   * last faces for a book whose boards swing.
+   */
+  private inOne = bookGeometries(this.geometry, this.spineGeometry, this.pageGeometry);
+  /** The edition and reading shaders are on their way (see `warmParts`). */
+  private partsWarm = false;
   private edgeV: THREE.MeshStandardMaterial;
   private edgeH: THREE.MeshStandardMaterial;
   private entries: Entry[] = [];
@@ -748,6 +782,17 @@ export class BookScene {
   })();
   private queue: number[] = [];
   private inFlight = 0;
+  /**
+   * A page that opens on the tour shows its featured books first, and the row is out of sight until the reader has
+   * scrolled through them: its covers (some seventy, each downloaded, cropped and drawn onto a spine) wait, so the
+   * page's first seconds go to what is on screen. They start once the first book has arrived and the page has had a
+   * moment (later on a weak device or a slow connection; a reader saving data gets them on the way to the shelf),
+   * at once when the reader is half-way through the tour or a view shows the row, and a book that is asked for
+   * (`focus`, `prioritize`: `asked`) comes straight away.
+   */
+  private rowHeld = false;
+  private rowTimer = 0;
+  private asked = new Set<number>();
   /** Canvas work waiting for a turn (see `turn`); until when it waits anyway (see `hold`); a turn coming. */
   private turns: (() => void)[] = [];
   private holdUntil = 0;
@@ -762,6 +807,8 @@ export class BookScene {
   private textureVersion = 0;
   private lastChecksum = NaN;
   private lastStatic = "";
+  /** The first frame's shaders are compiled (see `precompile`): nothing is drawn before. */
+  private compiled = false;
   private readyResolve: (() => void) | null = null;
   private onPalette?: (index: number, color: RGB) => void;
   /** Resolves once every featured book has its cover. */
@@ -902,6 +949,8 @@ export class BookScene {
       onReader?: (e: SceneReaderEvent) => void;
       /** A book carried in from another page's shelf: only its textures load until it has landed (see `hush`). */
       carried?: number;
+      /** One of a page's shelves: drawn by the renderer they share (see sharedGl.ts), onto `canvas` as a picture. */
+      shared?: boolean;
     },
   ) {
     this.featuredCount = featuredCount;
@@ -919,13 +968,20 @@ export class BookScene {
     // What the device can take: a first guess makes the context (anti-aliasing), its GPU's name settles the rest
     // (pixel ratio, shadows, texture sizes); frame times then fine-tune the pixel ratio as it runs.
     const first = guessQuality();
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: first.antialias, alpha: true, powerPreference: first.powerPreference });
+    if (opts.shared) {
+      this.gl = borrowGl(first);
+      this.screen = canvas.getContext("2d");
+      this.renderer = this.gl.renderer;
+    } else this.renderer = new THREE.WebGLRenderer({ canvas, antialias: first.antialias, alpha: true, powerPreference: first.powerPreference });
     this.quality = refineQuality(first, this.renderer.getContext());
-    this.dpr = this.quality.maxDpr;
+    this.uploads = this.reader.uploads = new CanvasUploads(this.renderer);
+    // (Shared: the ratio the shelves before this one settled on.)
+    if (this.gl) this.dpr = this.gl.dpr ||= this.quality.maxDpr;
+    else this.dpr = this.quality.maxDpr;
     this.reader.pageWidth = this.quality.page;
-    this.renderer.setPixelRatio(this.dpr);
+    if (!this.gl) this.renderer.setPixelRatio(this.dpr);
     // A context lost to memory pressure (phones, backgrounded tabs) comes back on its own (three re-uploads); draw again then.
-    canvas.addEventListener("webglcontextrestored", this.onRestored);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.onRestored);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -935,12 +991,10 @@ export class BookScene {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.theme = opts.theme;
 
-    // Light from a small studio room (soft reflections, fuller shading); made at a quarter of the size on a weak GPU
-    // (a much quicker start, and as soft a light: it is blurred anyway).
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: this.quality.tier === "low" ? 64 : 256 }).texture;
+    // Light from a small studio room (soft reflections, fuller shading), ready-made.
+    this.room = this.gl ? this.gl.room : roomLight(this.renderer);
+    this.scene.environment = this.room.texture;
     this.scene.environmentIntensity = 0.55;
-    pmrem.dispose();
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xd6cfbf, this.hemiBase);
     this.scene.add(this.hemi);
@@ -962,20 +1016,19 @@ export class BookScene {
     // Shadows in the deep sea's near-black: darker than every theme's page (the night sea's too), cool on the sand.
     this.wall = this.makeCatcher(new THREE.PlaneGeometry(800, 500), 0x06141a, SHADOW_OPACITY[opts.theme], this.wallSoft);
     this.wall.position.z = WALL_Z;
-    // Drawn into the shadow map only: in the frame itself it writes nothing.
-    this.shadowBoxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), books.length);
+    // Drawn into the shadow map only (layer 1: the key light's camera looks at it too, the scene's camera doesn't).
+    // Room for a box a part of every book.
+    this.shadowBoxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), books.length * 4);
     this.shadowBoxes.castShadow = true;
     this.shadowBoxes.frustumCulled = false;
     this.shadowBoxes.count = 0;
+    this.shadowBoxes.layers.set(1);
+    this.shadowBoxes.customDepthMaterial = this.depth;
+    this.key.shadow.camera.layers.enable(1);
     this.scene.add(this.shadowBoxes);
 
     const anisotropy = Math.min(this.quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
-    const edgeTex = (vertical: boolean) => {
-      const tex = new THREE.CanvasTexture(drawPageEdges(vertical));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = anisotropy;
-      return tex;
-    };
+    const edgeTex = (vertical: boolean) => this.uploads.make(drawPageEdges(vertical), anisotropy);
     this.edgeV = new THREE.MeshStandardMaterial({ map: edgeTex(true), roughness: 0.95 });
     this.edgeH = new THREE.MeshStandardMaterial({ map: edgeTex(false), roughness: 0.95 });
 
@@ -1007,35 +1060,98 @@ export class BookScene {
         return Math.abs(slotOf[a] - seedSlot) - Math.abs(slotOf[b] - seedSlot);
       });
     this.ready = Promise.all([pictures, this.precompile()]).then(() => undefined);
+    this.rowHeld = featuredCount > 0 && this.only < 0;
+    if (this.rowHeld) {
+      const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+      const slow = this.quality.tier === "low" || /2g|3g/.test(net?.effectiveType ?? "");
+      // (After the first book's arrival, which holds the canvas work back for two seconds: see `hold`.)
+      if (!net?.saveData) void this.ready.then(() => (this.rowTimer = window.setTimeout(() => this.wantRow(), slow ? 7000 : 2600)));
+    }
+    this.pump();
+  }
+
+  /** The row's covers may load now (see `rowHeld`). */
+  private wantRow() {
+    if (!this.rowHeld) return;
+    this.rowHeld = false;
+    window.clearTimeout(this.rowTimer);
     this.pump();
   }
 
   /**
    * The scene's shaders, compiled while the first pictures load (side by side, where the browser can) rather than in
-   * the frames that first draw them: one book's materials (every book's are the same), the shadow catcher, the shadow
-   * stand-ins. Then, once the GPU has caught up, each is asked for its inputs: the first such question waits for
-   * everything queued before it, and asked in a scene's first frame (by the shadow catcher, drawn last) that is every
-   * book's upload and drawing — a tenth of a second on a laptop, each time a shelf comes into view. Should any of it
-   * fail, they compile as they are first drawn, as before.
+   * the frames that first draw them. A first frame needs three: a book's (every book's is the same, see bookMesh.ts),
+   * the shadow catcher's, and the one that draws the shadows' boxes. Then, once the GPU has caught up, each is asked
+   * for its inputs: the first such question waits for everything queued before it, and asked in a scene's first
+   * frame (by the shadow catcher, drawn last) that is every book's upload and drawing — a tenth of a second on a
+   * laptop, each time a shelf comes into view. Should any of it fail, they compile as they are first drawn.
+   *
+   * No frame is drawn meanwhile (`compiled`, see `render`): the page's loop asks for frames from the start, and one
+   * that drew a book before its shader was ready waited for it — a fifth of a second of the page's time on a laptop,
+   * as the page starts.
    */
   private async precompile() {
-    const parts: THREE.Object3D[] = [this.wall, this.shadowBoxes];
-    if (this.entries[0]) parts.push(this.entries[0].group);
+    const first: THREE.Object3D[] = [this.wall];
+    if (this.entries[0]) first.push(this.entries[0].one);
+    // (Drawn in the end whatever becomes of them: a compile that never reports must not leave the canvas empty.)
+    const anyway = window.setTimeout(() => (this.compiled = true), 6000);
+    await this.compile(first, () => this.compileShadows());
+    window.clearTimeout(anyway);
+    this.compiled = true;
+  }
+
+  /**
+   * The shadows' shader as the shadow's own pass will ask for it: drawn into a picture that isn't the screen (no
+   * tone mapping, no output colours), for a mesh drawn many times over.
+   */
+  private compileShadows() {
+    const probe = new THREE.InstancedMesh(this.shadowBoxes.geometry, this.depth, 1);
+    const off = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const screen = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(off);
+    const compiled = this.renderer.compileAsync(probe, this.camera, this.scene);
+    this.renderer.setRenderTarget(screen);
+    return compiled.finally(() => {
+      probe.dispose();
+      off.dispose();
+    });
+  }
+
+  /** Compiles these objects' shaders without holding up a frame (see `precompile`), and `more` alongside them. */
+  private async compile(objects: THREE.Object3D[], more?: () => Promise<unknown>) {
     try {
-      await Promise.all(parts.map((o) => this.renderer.compileAsync(o, this.camera, this.scene)));
+      const all: Promise<unknown>[] = objects.map((o) => this.renderer.compileAsync(o, this.camera, this.scene));
+      if (more) all.push(more());
+      await Promise.all(all);
       await gpuCaughtUp(this.renderer.getContext());
       if (this.disposed) return;
-      for (const part of parts) {
-        part.traverse((o) => {
+      const asked = new Set<THREE.Material>(more ? [this.depth] : []);
+      for (const object of objects) {
+        object.traverse((o) => {
           const mats = (o as THREE.Mesh).material;
-          for (const mat of Array.isArray(mats) ? mats : mats ? [mats] : []) {
-            const { currentProgram } = this.renderer.properties.get(mat) as { currentProgram?: { getUniforms(): unknown } };
-            currentProgram?.getUniforms();
-          }
+          for (const mat of Array.isArray(mats) ? mats : mats ? [mats] : []) asked.add(mat);
         });
+      }
+      for (const mat of asked) {
+        const { currentProgram } = this.renderer.properties.get(mat) as { currentProgram?: { getUniforms(): unknown } };
+        currentProgram?.getUniforms();
       }
     } catch {
       /* drawn as they come */
+    }
+  }
+
+  /**
+   * A book's parts have shaders of their own (the editions' effects, the open book's): wanted only on a book's page,
+   * so compiled when one first shows, a part at a time between frames, and none of it held against the scene's start.
+   */
+  private async warmParts() {
+    if (this.partsWarm || !this.entries[0]) return;
+    this.partsWarm = true;
+    for (const mesh of this.entries[0].meshes) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 60));
+      if (this.disposed) return;
+      await this.compile([mesh]);
     }
   }
 
@@ -1132,8 +1248,8 @@ export class BookScene {
 
   /** Book `index`'s front cover as the scene has it (the canvas its texture was made from), or null before it loads. */
   coverPicture(index: number): HTMLCanvasElement | null {
-    const image: unknown = this.entries[index]?.cover.map?.image;
-    return image instanceof HTMLCanvasElement ? image : null;
+    const map = this.entries[index]?.cover.map;
+    return map ? this.uploads.canvasOf(map) : null;
   }
 
   /** A box's corners (taken through `m`, if given), as seen: the rectangle round them on the canvas, CSS px. */
@@ -1192,12 +1308,20 @@ export class BookScene {
     const backHinge = new THREE.Group();
     backHinge.add(back_);
     const meshes = [front, back_, spineMesh, pages];
-    for (const m of meshes) {
-      m.castShadow = true;
-      m.userData.index = index;
-    }
+    for (const m of meshes) m.userData.index = index;
+    // The book in one draw (see bookMesh.ts): what shows, unless it is being read or shows an edition.
+    const parts = { front, hinge, back: back_, backHinge, spine: spineMesh, pages };
+    const one = new THREE.Mesh(
+      this.inOne.shut,
+      new BookMaterial({ cover, spine, back, pastedown: endpaper, flyleaf, foreEdge: edgeV, headTail: edgeH, cloth: edge }, parts),
+    );
+    // (Its vertices are moved by its material: culled and pointed at by its parts, not by what its geometry says.)
+    one.frustumCulled = false;
+    one.raycast = () => {};
+    one.onBeforeRender = () => one.material.sync();
+    for (const part of [hinge, backHinge, spineMesh, pages]) part.visible = false;
     const group = new THREE.Group();
-    group.add(hinge, backHinge, spineMesh, pages);
+    group.add(hinge, backHinge, spineMesh, pages, one);
     group.visible = false;
     this.scene.add(group);
     const entry: Entry = {
@@ -1205,8 +1329,10 @@ export class BookScene {
       index,
       slot,
       group,
-      parts: { front, hinge, back: back_, backHinge, spine: spineMesh, pages },
+      parts,
       meshes,
+      one,
+      inOne: true,
       cover,
       spine,
       back,
@@ -1289,8 +1415,13 @@ export class BookScene {
 
   private pump() {
     while (this.inFlight < 6 && this.queue.length && !this.disposed) {
-      // Hushed: that book only; the rest keep their places.
-      const k = this.only >= 0 ? this.queue.indexOf(this.only) : 0;
+      // Hushed: that book only; the rest keep their places. The row held back: the tour's books and those asked for.
+      const k =
+        this.only >= 0
+          ? this.queue.indexOf(this.only)
+          : this.rowHeld
+            ? this.queue.findIndex((i) => i < this.featuredCount || this.asked.has(i))
+            : 0;
       if (k < 0) return;
       const i = this.queue.splice(k, 1)[0];
       const e = this.entries[i];
@@ -1316,13 +1447,18 @@ export class BookScene {
   }
 
   private makeTexture(canvas: HTMLCanvasElement, anisotropy = 4) {
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(anisotropy, this.quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
-    return tex;
+    return this.uploads.make(canvas, Math.min(anisotropy, this.quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy()));
   }
 
   private onRestored = () => {
+    // The room's light went with the old context (three brings back only what it uploaded itself). (Shared: made
+    // again already, for all its scenes. The old one isn't disposed: what it held went with its context, and three
+    // would ask this one to delete it.)
+    if (this.gl) this.room = this.gl.room;
+    else this.room = roomLight(this.renderer);
+    this.scene.environment = this.room.texture;
+    // … and neither do the canvases' textures: they were drawn, not uploaded.
+    this.uploads.restore();
     this.lastStatic = "";
   };
 
@@ -1333,9 +1469,38 @@ export class BookScene {
 
   private setDpr(ratio: number) {
     this.dpr = Math.round(ratio * 100) / 100;
-    this.renderer.setPixelRatio(this.dpr);
-    if (this.layout) this.renderer.setSize(this.layout.width, this.layout.height, false);
+    if (this.gl) this.gl.dpr = this.dpr;
+    else {
+      this.renderer.setPixelRatio(this.dpr);
+      if (this.layout) this.renderer.setSize(this.layout.width, this.layout.height, false);
+    }
     this.lastStatic = "";
+  }
+
+  /**
+   * A shelf's turn at the shared renderer: its canvas at this scene's size (the page's other shelves are the same
+   * size, so it is seldom resized) and at the ratio the shelves share.
+   */
+  private takeTurn(gl: SharedGl, layout: SceneLayout) {
+    this.dpr = gl.dpr;
+    if (gl.width === layout.width && gl.height === layout.height && gl.ratio === this.dpr) return;
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(layout.width, layout.height, false);
+    gl.width = layout.width;
+    gl.height = layout.height;
+    gl.ratio = this.dpr;
+  }
+
+  /** The frame just drawn by the shared renderer, copied to this shelf's own canvas (one GPU copy). */
+  private show(screen: CanvasRenderingContext2D) {
+    const src = this.renderer.domElement;
+    const own = screen.canvas;
+    if (own.width !== src.width || own.height !== src.height) {
+      own.width = src.width;
+      own.height = src.height;
+    }
+    screen.globalCompositeOperation = "copy";
+    screen.drawImage(src, 0, 0);
   }
 
   /**
@@ -1456,9 +1621,11 @@ export class BookScene {
         e.w = clamp(e.book.dims.h * (canvas.width / canvas.height), 9, 32);
         this.applySize(e);
       }
-      // Colours: the printed design where it gives them, else read off the cover.
+      // Colours: the printed design where it gives them, else the cover's own — as the API read them off its picture,
+      // or read off it here where the API has not (a cover it hasn't seen yet).
       const design = e.book.design;
-      const caseColor = design.case ? hexToRgb(design.case.color) : shade(coverColour(at, 0, 0.12), -0.05);
+      const own = design.coverColors ? { edge: hexToRgb(design.coverColors.edge), main: hexToRgb(design.coverColors.main) } : coverColours(at);
+      const caseColor = design.case ? hexToRgb(design.case.color) : shade(own.edge, -0.05);
       e.color = caseColor;
       // The cloth wraps round the board edges (a touch darker when guessed, to read as an edge).
       const cloth = design.case ? caseColor : shade(caseColor, -0.12);
@@ -1484,7 +1651,7 @@ export class BookScene {
       if (design.art?.spine) void this.loadArt(e, e.spine, design.art.spine, this.quality.spine, 8);
       // The book's own colour: what fills most of its cover. The typeset back
       // cover uses it, and the endpapers and "Màu sách" theme unless the design says otherwise.
-      const page = coverColour(at, 0, 1);
+      const page = own.main;
       this.onPalette?.(e.index, design.theme ? hexToRgb(design.theme) : page);
       const paper = design.endpaper ? hexToRgb(design.endpaper.color) : page;
       const logo = design.endpaper?.logo === null ? null : design.endpaper?.logo ? hexToRgb(design.endpaper.logo) : undefined;
@@ -1611,6 +1778,7 @@ export class BookScene {
       const e = this.entries[i];
       if (this.only >= 0 && i !== this.only) continue; // (hushed: these once it lifts)
       if (e.smallState === "idle") {
+        this.asked.add(i);
         this.queue = [i, ...this.queue.filter((q) => q !== i)];
         this.pump();
       }
@@ -1633,7 +1801,10 @@ export class BookScene {
   prioritize(indices: number[]) {
     for (const i of indices) {
       const e = this.entries[i];
-      if (e && e.smallState === "idle") this.queue = [i, ...this.queue.filter((q) => q !== i)];
+      if (e && e.smallState === "idle") {
+        this.asked.add(i);
+        this.queue = [i, ...this.queue.filter((q) => q !== i)];
+      }
     }
     this.pump();
   }
@@ -1668,7 +1839,7 @@ export class BookScene {
     this.layout = layout;
     const { width, height, top, bottom } = layout;
     this.mobile = width < 700;
-    this.renderer.setSize(width, height, false);
+    if (!this.gl) this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
 
     // Fit the shelf between the title strip and the bottom bar, leaving room
@@ -1726,6 +1897,14 @@ export class BookScene {
   /** The row is assembled and a book is turned cover-out. */
   get isSettled() {
     return this.settled;
+  }
+
+  /**
+   * How far the hand-off has the row up: 1 assembled round the chosen book, 0 with the tour's last book back on its
+   * own (leaving the shelf, the page waits for 0 before it goes up into the tour: see the stage's climb).
+   */
+  get handOff() {
+    return this.hand;
   }
 
   /**
@@ -3140,13 +3319,51 @@ export class BookScene {
     return easeInCubic(S.mix);
   }
 
-  /** Book `e`'s shadow as box `i` of the shared shadow boxes: its case, where it stands. */
-  private shadowBox(e: Entry, i: number) {
-    e.group.updateMatrix();
+  /** A shut book's case as a box, in the book's own space. */
+  private caseBox(e: Entry, out: THREE.Matrix4) {
     const T = this.caseThickness(e) * lerp(1, 0.9, e.soft.v);
     const bulge = e.spineBulge;
-    this.boxLocal.makeScale(e.w + bulge, e.book.dims.h, T).setPosition(-bulge / 2, 0, 0);
-    this.shadowBoxes.setMatrixAt(i, this.boxWorld.multiplyMatrices(e.group.matrix, this.boxLocal));
+    return out.makeScale(e.w + bulge, e.book.dims.h, T).setPosition(-bulge / 2, 0, 0);
+  }
+
+  /** Book `e`'s shadow as box `i` of the shared shadow boxes: its case, where it (or the copy `at`) stands. */
+  private shadowBox(e: Entry, i: number, at: THREE.Object3D = e.group) {
+    at.updateMatrix();
+    this.shadowBoxes.setMatrixAt(i, this.boxWorld.multiplyMatrices(at.matrix, this.caseBox(e, this.boxLocal)));
+  }
+
+  /**
+   * The same for a book whose boards swing: a box a part (the boards and the page block are boxes; one round the
+   * spine), from box `i` on. Returns the next free box.
+   */
+  private shadowParts(e: Entry, i: number) {
+    const { front, hinge, back, backHinge, spine, pages } = e.parts;
+    e.group.updateMatrix();
+    front.updateMatrix();
+    hinge.updateMatrix();
+    back.updateMatrix();
+    backHinge.updateMatrix();
+    spine.updateMatrix();
+    pages.updateMatrix();
+    const g = e.group.matrix;
+    const boxes = this.shadowBoxes;
+    boxes.setMatrixAt(i++, this.boxWorld.multiplyMatrices(g, this.boxLocal.multiplyMatrices(hinge.matrix, front.matrix)));
+    boxes.setMatrixAt(i++, this.boxWorld.multiplyMatrices(g, this.boxLocal.multiplyMatrices(backHinge.matrix, back.matrix)));
+    boxes.setMatrixAt(i++, this.boxWorld.multiplyMatrices(g, pages.matrix));
+    boxes.setMatrixAt(i++, this.boxWorld.multiplyMatrices(g, this.boxLocal.multiplyMatrices(spine.matrix, SPINE_BOX)));
+    return i;
+  }
+
+  /** Draw book `e` in one call (see bookMesh.ts) or as its parts; `swinging`: its boards are (the block's first and last faces show). */
+  private drawAs(e: Entry, inOne: boolean, swinging: boolean) {
+    if (e.inOne !== inOne) {
+      e.inOne = inOne;
+      e.one.visible = inOne;
+      const { hinge, backHinge, spine, pages } = e.parts;
+      hinge.visible = backHinge.visible = spine.visible = pages.visible = !inOne;
+    }
+    const geometry = swinging ? this.inOne.flapping : this.inOne.shut;
+    if (e.one.geometry !== geometry) e.one.geometry = geometry;
   }
 
   /** Copy `j` of a book in the cart: the book itself first, then clones (made as needed, shut). */
@@ -3159,13 +3376,18 @@ export class BookScene {
       this.cartClones.set(e.index, c);
     }
     while (c.groups.length < j) {
-      const g = e.group.clone(true);
-      // hinge, backHinge, spine, pages (see createEntry): a copy lies shut, and casts its own shadow.
-      g.children[0].rotation.set(0, 0, 0);
-      g.children[1].rotation.set(0, 0, 0);
-      g.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-      });
+      // A copy lies shut, as its book does in the pile: the book in one draw again (the same material: the same
+      // pictures, the same parts), and a box the size of its case to point at.
+      const g = new THREE.Group();
+      const one = new THREE.Mesh(this.inOne.shut, e.one.material);
+      one.frustumCulled = false;
+      one.raycast = () => {};
+      one.onBeforeRender = e.one.onBeforeRender;
+      const hit = new THREE.Mesh(this.shadowBoxes.geometry, this.shadowBoxes.material);
+      this.caseBox(e, hit.matrix).decompose(hit.position, hit.quaternion, hit.scale);
+      hit.visible = false;
+      hit.userData.index = e.index;
+      g.add(one, hit);
       g.visible = false;
       this.scene.add(g);
       c.groups.push(g);
@@ -3204,6 +3426,8 @@ export class BookScene {
     // the tour): its frames come first, the textures after (see `turn`).
     const { detail: d, cart: c } = frame;
     if ((d && d.mix > 0.001 && d.mix < 0.999) || (c && c.mix > 0.001 && c.mix < 0.999) || frame.dropIn) this.hold(150);
+    // Half-way through the tour, or a view of the row (a book's page, the cart): its covers are wanted (see `rowHeld`).
+    if (this.rowHeld && (frame.t > (this.featuredCount - 1) / 2 || (d && (d.mix > 0 || d.from)) || (c && c.mix > 0))) this.wantRow();
     if (this.quality.tier === "low" && this.featuredCount > 0) {
       const at = clamp(Math.round(frame.t), 0, this.featuredCount - 1);
       if (at !== this.tourAt) {
@@ -3638,6 +3862,9 @@ export class BookScene {
         e.turnAngle = Number.NaN;
         continue;
       }
+      // In one draw (see bookMesh.ts), unless it is being read or shows an edition: then as its parts, which can.
+      const inParts = R.index === e.index || e.fxU.uFxHolo.value > 0 || e.fxU.uFxRadio.value > 0 || e.soft.v > 0;
+      if (inParts === e.inOne) this.drawAs(e, !inParts, false);
       if (reading) {
         // Opening (or open): the front board swings over and lies down by the back one; no lean, no flutter.
         e.flap.v = e.flap.vel = e.flapBack.v = e.flapBack.vel = 0;
@@ -3670,21 +3897,22 @@ export class BookScene {
         const shelfness = onPanel ? 0 : isSeed ? seatTurn : e.rise.v > 0.001 ? 1 : 0;
         this.updateFlap(e, this.turnOf(e, shelfness, lean), lerp(1, SHELF_FLAP_GAIN, shelfness), dt);
       }
-      // Its shadow: its own parts while it is open or its boards swing, else a box among the rest (one draw for all).
-      const own = casts && (reading || e.flap.v > 0.004 || e.flapBack.v > 0.004);
+      // Its shadow: boxes among the rest's (one draw for all) — one round it while it is shut, one a part while its
+      // boards swing — and its own parts only while it is read (its leaves' shadows fall among theirs).
+      const swinging = e.flap.v > 0.004 || e.flapBack.v > 0.004;
+      const own = casts && reading;
       if (e.meshes[0].castShadow !== own) for (const m of e.meshes) m.castShadow = own;
-      if (casts && !own) this.shadowBox(e, boxes++);
+      if (casts && !own) {
+        if (swinging) boxes = this.shadowParts(e, boxes);
+        else this.shadowBox(e, boxes++);
+      }
       // The page block's endpapers lie against the boards unless the book opens: not drawn while it is shut.
-      e.flyleaf.visible = reading || e.flap.v > 0.004 || e.flapBack.v > 0.004;
+      e.flyleaf.visible = reading || swinging;
+      this.drawAs(e, e.inOne, swinging);
       const g = e.group;
       checksum +=
         (e.index + 1) *
         (g.position.x * 1.3 + g.position.y * 1.7 + g.position.z * 1.1 + g.quaternion.x * 3 + g.quaternion.y * 5 + g.quaternion.z * 7 + g.quaternion.w * 11 + g.scale.x * 13 + e.flap.v * 17 + e.flapBack.v * 19 + e.soft.v * 23);
-    }
-
-    if (boxes || this.shadowBoxes.count) {
-      this.shadowBoxes.count = boxes;
-      this.shadowBoxes.instanceMatrix.needsUpdate = true;
     }
 
     // The cart's extra copies (clones of their books); the rest stay put away.
@@ -3700,11 +3928,26 @@ export class BookScene {
           g.scale.setScalar(p.scale);
           g.visible = true;
           used.add(g);
+          this.shadowBox(e, boxes++, g);
           checksum += (index + 1) * (j + 1) * (p.pos.x * 1.3 + p.pos.y * 1.7 + p.pos.z * 1.1 + p.quat.x * 3 + p.quat.y * 5 + p.quat.w * 11 + p.scale * 13);
         }
       }
     }
     for (const c of this.cartClones.values()) for (const g of c.groups) if (!used.has(g)) g.visible = false;
+
+    if (boxes || this.shadowBoxes.count) {
+      // (Only the boxes in use are sent to the GPU.)
+      const matrices = this.shadowBoxes.instanceMatrix;
+      this.shadowBoxes.count = boxes;
+      matrices.clearUpdateRanges();
+      matrices.addUpdateRange(0, boxes * 16);
+      matrices.needsUpdate = true;
+    }
+    // A book's page is showing: the shaders its parts will want (an edition pointed at, the book opened to read).
+    if (this.detailMix > 0.5 && !this.partsWarm) void this.warmParts();
+
+    // Nothing is drawn before the scene's shaders are compiled (see `precompile`): the frame would wait for them.
+    if (!this.compiled) return;
 
     // Draw only when something moved (a still shelf costs nothing).
     const statics = [
@@ -3723,7 +3966,9 @@ export class BookScene {
     if (still) return;
     this.lastStatic = statics;
     this.lastChecksum = checksum;
+    if (this.gl) this.takeTurn(this.gl, this.layout);
     this.renderer.render(this.scene, this.camera);
+    if (this.screen) this.show(this.screen);
   }
 
   /* --------------------------- dispose ----------------------------- */
@@ -3735,6 +3980,7 @@ export class BookScene {
    */
   dispose({ release = false }: { release?: boolean } = {}) {
     this.disposed = true;
+    window.clearTimeout(this.rowTimer);
     this.abort.abort();
     // Work waiting for a turn goes on, sees the scene has gone and lets its picture go.
     for (const go of this.turns.splice(0)) go();
@@ -3752,6 +3998,10 @@ export class BookScene {
     this.edgeV.dispose();
     this.edgeH.dispose();
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.onRestored);
+    for (const e of this.entries) e.one.material.dispose();
+    this.inOne.shut.dispose();
+    this.inOne.flapping.dispose();
+    this.depth.dispose();
     this.shadowBoxes.geometry.dispose();
     (this.shadowBoxes.material as THREE.Material).dispose();
     this.shadowBoxes.dispose();
@@ -3763,7 +4013,15 @@ export class BookScene {
     this.spineGeometry.dispose();
     this.wall.geometry.dispose();
     this.wall.material.dispose();
-    this.scene.environment?.dispose();
+    this.uploads.dispose();
+    if (this.gl) {
+      // The renderer stays for the page's other shelves: only what three made for this scene's lights goes.
+      this.key.shadow.dispose();
+      this.lamp.shadow.dispose();
+      returnGl(this.gl);
+      return;
+    }
+    this.room.dispose();
     this.renderer.dispose();
     if (release) this.renderer.forceContextLoss();
   }

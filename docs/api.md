@@ -125,15 +125,21 @@ and have lower priority.
 
 **Cache profiles** (`next.config.ts`; seconds):
 
-| Profile | Browsers reuse a page for | Server refreshes in the background after | Server serves a stale copy, if the API is down, for |
+| Profile | Browsers reuse a page for | Server refreshes in the background after | Server may serve a stale copy for |
 | --- | --- | --- | --- |
 | catalog | 300 | 3,600 | 86,400 |
-| offers | 60 | 300 | 3,600 |
+| offers | 60 | 300 | 86,400 |
 | settings | 3,600 | 86,400 | 604,800 |
 
 A page that reads several profiles takes the shortest of each value. Every page with books reads offers, so it
 is re-rendered (in the background, on a visit) every 5 minutes. Only the offers call reaches the API then: the
 rest comes from the cache. The webhook expires any of them at once.
+
+The last column is how long a page may go unvisited and still be served at once. Its next reader gets the copy
+the server has, and the server renders a fresh one behind them. After that time the page is rendered while its
+reader waits, which takes seconds. So a price the webhook failed to report can show for up to a day on a page
+nobody opened, to that page's first reader only. The same column is how long pages keep being served while the
+API is down.
 
 ## Resources
 
@@ -156,7 +162,7 @@ stay small, and the large part (the page's copy) is fetched only when the page i
   - `upcoming: true` shows the book as coming soon, not for sale.
   - A book with no offer is shown and not sold.
 - **`BookDesignDto`**: the printed book that the 3D book is drawn from. Its front cover is the summary's `cover`,
-  and any colour may be null, to be worked out from the cover.
+  and any colour may be null: the web then takes it from `coverColors`.
   - `size` is the trim size and spine width in cm. `exact: false` when it was estimated.
   - `back` is `{ kind: "art", image }` for the back cover's print file, drawn as it is, or `{ kind: "photo",
     image }` for a photo of the printed back, trimmed to the board. It is null when there is neither, and then
@@ -168,6 +174,12 @@ stay small, and the large part (the page's copy) is fetched only when the page i
     deeper tone on pale paper; `"none"` means plain endpapers; a colour means that colour.
   - `pageEdges` are sprayed edges; null means plain. `theme` is the page colour in the "Màu sách" theme.
     `backdrop` is the picture beside the book on its page; null means a plain panel.
+  - `coverColors` is the front cover's own two colours, read off its picture once. `edge` is the colour along its
+    spine side: the case takes it when `case` is null. `main` is what fills most of the cover: the endpapers and
+    the theme take it when they are null, and a typeset back cover always does. It is null for a cover that hasn't
+    been read yet. The web then reads the two in the browser, off the picture as that browser gets it, and a few
+    books come out in another colour from one browser to the next (2 covers in 71 as AVIF, 3 at a phone's smaller
+    size). See "Open questions".
 - **`BookDetailDto`**: the book page's copy, fetched when the page is read.
   - The copy fields (`description`, `audience`, `aboutAuthor`, `highlights`) are arrays of paragraphs.
   - `samplePages` are scans of the first pages, in reading order, for "Đọc thử".
@@ -192,7 +204,8 @@ A design with every part set (illustrative values):
   "back": { "kind": "art", "image": { "src": "https://…/back.jpg", "width": 1713, "height": 2421, "alt": "…", "sm": "…", "lg": "…" } },
   "spine": "https://…/spine.jpg", "backCopy": "…",
   "case": { "color": "#1f3a5f", "ink": "#f2ead8" }, "endpaper": { "color": "#c8553d", "coral": "none" },
-  "pageEdges": "#c8553d", "theme": "#1f3a5f", "backdrop": null }
+  "pageEdges": "#c8553d", "theme": "#1f3a5f", "coverColors": { "edge": "#22406a", "main": "#e9dfc9" },
+  "backdrop": null }
 ```
 
 ### Filters
@@ -336,3 +349,8 @@ These are the places where the web departs from `bookstore-api/docs/guide.md` or
    the web show two books or one book with two formats? The second needs a `formats` list on the summary.
 7. **Pictures.** Which host serves them, and does it resize? With a resizing CDN, the web can use an image loader
    and `sm` and `lg` can go.
+8. **Cover colours.** Who fills `coverColors` when a cover is set or replaced? The web has the reading
+   (`coverColours` in `components/three/imageTools.ts`: the fullest of a few coarse colour bins, over a 384 px
+   picture) and a script that runs it on every cover (`scripts/bake-cover-colours.mjs`), whose table the stand-in
+   serves. The API could run the same reading when a cover is uploaded, or store a pair that someone picks. Any
+   pair will do as long as it stays the same for a cover: the web uses what it is given.

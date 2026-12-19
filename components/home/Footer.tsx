@@ -2,6 +2,7 @@
 
 import { PageLink } from "@/components/transitions/PageLink";
 import { useRef, useState, type FormEvent } from "react";
+import { HOME_ANCHORS } from "@/lib/homeSections";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SplitText } from "gsap/SplitText";
@@ -26,7 +27,9 @@ export function Footer({ year }: { year: number }) {
       const manifesto = rootRef.current?.querySelector<HTMLElement>("[data-manifesto]");
       if (!manifesto || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const split = SplitText.create(manifesto, { type: "words" });
-      // Words ink in as the paragraph scrolls through the viewport.
+      // Words ink in as the paragraph scrolls through the viewport. (Their pale start is on them before the tweens
+      // are made, so none asks the browser for it between the others' writes: see InkReveal.)
+      for (const w of split.words) (w as HTMLElement).style.opacity = "0.16";
       gsap.fromTo(
         split.words,
         { opacity: 0.16 },
@@ -50,10 +53,10 @@ export function Footer({ year }: { year: number }) {
   return (
     // The page ends as a San Hô book does: on its endpaper, the coral running off the corner (`.endpaper` gives
     // everything inside the paper's colours).
-    <footer ref={rootRef} id="home-footer" className="endpaper relative z-20 px-2 pb-6 pt-[13px] md:px-4">
+    <footer ref={rootRef} id={HOME_ANCHORS.footer} className="endpaper relative z-20 px-2 pb-6 pt-[13px] md:px-4">
       <div className="coral-corner coral-corner--endpaper" aria-hidden>
         <div>
-          <CoralMark grow />
+          <CoralMark grow whole />
         </div>
       </div>
       <div className="border-t border-ink/35 pt-[9px]">

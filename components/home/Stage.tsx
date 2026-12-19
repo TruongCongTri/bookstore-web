@@ -5,12 +5,13 @@ import { PageLink } from "@/components/transitions/PageLink";
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
+import type { VirtualScrollData } from "lenis";
 import type { BookScene, CarriedBook, DetailItem, ReadRect, SceneBook, SceneCart, SceneReaderEvent } from "@/components/three/BookScene";
 import type { ReaderBook } from "@/components/three/readerPages";
 import { dropCarry, peekCarry, type BookCarry } from "@/lib/bookCarry";
 import { paperMotion, playClosing, playCoverDown, playFlap, playOpen, playPeel, playShut, warmPaper } from "@/lib/bookSound";
 import { savedSpread, saveSpread } from "@/lib/readingProgress";
-import { coverColour, freePicture, loadImage, scanCover, sized, type Picture } from "@/components/three/imageTools";
+import { coverColours, freePicture, loadImage, scanCover, sized, type Picture } from "@/components/three/imageTools";
 import { cartLines } from "@/lib/cart";
 import { flyToCart } from "@/lib/cartFlight";
 import { markReturn, peekReturn, clearReturn, returnToBook } from "@/lib/returnTo";
@@ -19,6 +20,7 @@ import { NO_FILTER, isFiltered, matchBooks, searchFromFilter } from "@/lib/catal
 import { hexToRgb } from "@/lib/color";
 import { copy } from "@/lib/copy";
 import { formatPrice, upper } from "@/lib/format";
+import { HOME_ANCHORS, fragmentOf, tourAnchors } from "@/lib/homeSections";
 import { afterTransition } from "@/lib/pageTransition";
 import { PALETTE_KEYS, bookPalette, mixPalettes } from "@/lib/palette";
 import { motifOf, shelfBySlug, shelfPath } from "@/lib/sanho/shelves";
@@ -34,7 +36,7 @@ import { ReaderBar } from "./ReaderBar";
 import { StageLoader, StageReef } from "./StageCoral";
 import { DetailStream, createDetailRefs } from "./DetailStream";
 import { bookFromPath, isCartPath } from "./HomeExperience";
-import { useLenis } from "./SmoothScroll";
+import { useLenis, useScrollGuard } from "./SmoothScroll";
 import { TitleMarquee, type MarqueeHandle, type MarqueeTitle } from "./TitleMarquee";
 import { useHome, useHomeActionsRef, useHomeStore, useMotion, type HomeState } from "./store";
 
@@ -58,6 +60,16 @@ const SHELF_KEY = "sanho-shelf";
  */
 const CARRY_SHARP_MS = 700;
 const CARRY_WAIT_MS = 4000;
+
+/**
+ * The 3D scene's code (three.js and the scene, a chunk of its own: 180 kB) is asked for as soon as this file runs,
+ * while React is still taking the page over — not when the stage's effect gets round to it afterwards, where a slow
+ * connection's wait for it came on top (a second and more). Not during a crossing, though: a page arrived at
+ * within the site asks when its crossing has ended, as the effect does (see `afterTransition`).
+ */
+let sceneCode: Promise<typeof import("@/components/three/BookScene")> | undefined;
+const loadSceneCode = () => (sceneCode ??= import("@/components/three/BookScene"));
+if (typeof window !== "undefined") void afterTransition().then(() => loadSceneCode().catch(() => (sceneCode = undefined)));
 
 /** Lenis's running scroll (not in its typings): moved along with the page when something above the reader changes height. */
 type LenisLike = NonNullable<ReturnType<typeof useLenis>>;
@@ -108,6 +120,8 @@ interface Geometry {
   vh: number;
   /** Height of the nav + title strip. */
   top: number;
+  /** Height of the nav (the sections after the stage land under it). */
+  nav: number;
   panelH: number;
   /** Scroll offsets at which each featured panel sits right under the strip. */
   settle: number[];
@@ -476,9 +490,10 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       step,
       shelfSettle: stageEnd - vh,
       stageEnd,
-      catalogTop: docTop("home-catalog"),
-      reviewsTop: docTop("home-reviews"),
-      footerTop: docTop("home-footer"),
+      nav: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")) || 0,
+      catalogTop: docTop(HOME_ANCHORS.catalog),
+      reviewsTop: docTop(HOME_ANCHORS.reviews),
+      footerTop: docTop(HOME_ANCHORS.footer),
     };
     sceneRef.current?.resize({
       width: vw,
@@ -544,7 +559,6 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     };
 
     const runIntro = () => {
-      const panel0 = panelRefs.current[0];
       const quick = reduced.current;
       revealMarquee();
       // The books' textures still to come wait for the first book's arrival (see BookScene.turn).
@@ -553,7 +567,6 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       // The first book arrives as if scrolled in from one section below,
       // tumbling upright on the way (the scene turns it from the scroll offset).
       intro.to(motion, { intro: 0, duration: quick ? 0.01 : 2, ease: "power1.inOut" }, 0);
-      if (panel0) intro.fromTo(panel0, { autoAlpha: 0 }, { autoAlpha: 1, duration: quick ? 0.01 : 0.8, ease: "power1.out" }, 0);
       intro.call(startAutoplay, [], quick ? 0.1 : 4);
     };
 
@@ -596,13 +609,14 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         document.fonts.load(`500 14px ${mono}`, sample.toLocaleUpperCase("vi")),
       ]).catch(() => undefined);
       if (disposed) return;
-      // Titles first; the book and its artwork follow once the scene is ready.
+      // The titles, over the first artwork (there from the first paint: see `tour-first`); the book follows once the
+      // scene is ready.
       marqueeRef.current?.measure();
       revealMarquee();
 
       // Not while a page transition is running: the scene's first frames would hold it up.
       await afterTransition();
-      const { BookScene } = await import("@/components/three/BookScene");
+      const { BookScene } = await loadSceneCode();
       if (disposed || !canvasRef.current) return;
       try {
         scene = new BookScene(canvasRef.current, sceneBooks, F, {
@@ -656,6 +670,10 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           store.set({ selected: kept });
         }
         scene.focus(neighbours(store.get().selected));
+        // Opened at the shelf or after it (`/#toan-bo-tu-sach`, `/#tim-sach`): the row is there already, as if scrolled
+        // to (at the shelf itself, it rises into place).
+        const landed = geo.current;
+        if (landed && window.scrollY >= landed.shelfSettle - 2) scene.jumpToShelf(store.get().selected, window.scrollY < landed.shelfSettle + 2);
       }
       // The cart's page: its books before the tour's (their spines make the stack, which waits for them).
       if (store.get().cartView) {
@@ -669,7 +687,6 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         // No home intro: the book rises onto its panel instead.
         gsap.set(motion, { intro: 0 });
         autoplay.current.cancelled = true;
-        if (panelRefs.current[0]) gsap.set(panelRefs.current[0], { autoAlpha: 1 });
         scene.hold(reduced.current ? 0 : 1800);
         gsap.to(det.current, { enter: 0, duration: reduced.current ? 0.01 : 1.8, ease: "power2.out" });
       } else runIntro();
@@ -930,6 +947,75 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
     });
   }, [lenis]);
 
+  /* -------------------- leaving the shelf, upwards ------------------- */
+
+  // Up from the shelf, the hand-off runs as it does coming down, the other way round: first, on the shelf's own ground
+  // with the page held there, the chosen book turns back in and the row sinks away round the tour's last book; then the
+  // page goes on up, that book riding along onto its section of the tour. (Wheel, touch, ↑ and Page Up. The scrollbar,
+  // or a touch already panning the page, still takes the row down as the page goes.)
+  const climb = useRef({ on: false, pending: false, gliding: false, since: 0 });
+  const startClimb = useCallback(() => {
+    const c = climb.current;
+    c.on = true;
+    c.pending = c.gliding = false;
+    c.since = performance.now();
+    glide.current.active = false;
+  }, []);
+  const endClimb = useCallback(() => {
+    const c = climb.current;
+    c.on = c.pending = c.gliding = false;
+  }, []);
+  /** The row is up (or on its way) and nothing is open over it: it can go down on the shelf's ground first. */
+  const canClimb = useCallback(() => {
+    const st = store.get();
+    const scene = sceneRef.current;
+    return (
+      !reduced.current &&
+      F > 0 &&
+      !!scene &&
+      scene.handOff > 0 &&
+      !st.detail &&
+      !st.cartView &&
+      !st.reading &&
+      st.lookInside === null &&
+      !autoplay.current.running
+    );
+  }, [F, store]);
+  const climbGuard = useCallback(
+    ({ deltaY, event }: VirtualScrollData) => {
+      const c = climb.current;
+      const g = geo.current;
+      const l = lenisRef.current;
+      if (!g || !l) return true;
+      if (c.on) {
+        // The reader takes over: back down (the row comes up again), or on up through the tour themselves.
+        if (c.gliding || deltaY > 0) {
+          endClimb();
+          return true;
+        }
+        // Further up while the row comes down: it waits.
+        if (deltaY < 0 && event.cancelable) event.preventDefault();
+        return deltaY === 0;
+      }
+      if (deltaY > 0) c.pending = false;
+      if (deltaY >= 0 || !canClimb()) return true;
+      // Up past the shelf with the row up there: the page stops at the shelf and the climb starts, now or once the page
+      // has come up to it (a wheel's; a touch already panning the page is the browser's to finish).
+      if (l.targetScroll < g.shelfSettle - 1 || l.targetScroll + deltaY >= g.shelfSettle - 1) return true;
+      const there = Math.abs(l.animatedScroll - g.shelfSettle) <= 2;
+      if (!there && !event.type.startsWith("wheel")) return true;
+      if (event.cancelable) event.preventDefault();
+      if (there) startClimb();
+      else {
+        c.pending = true;
+        l.scrollTo(g.shelfSettle, { programmatic: false, lerp: l.options.lerp });
+      }
+      return false;
+    },
+    [canClimb, endClimb, startClimb],
+  );
+  useScrollGuard(climbGuard);
+
   /* ------------------------ detail page helpers ---------------------- */
 
   /** Esc from book `i`'s page goes back to the tour (a featured book reached from the tour or a link) or to the shelf. */
@@ -1036,6 +1122,130 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       l.scrollTo(y, { immediate: true, force: true });
     } else window.scrollTo(0, y);
   }, []);
+
+  /* ------------------- the sections in the address ------------------- */
+
+  /** The tour's sections' fragments (`tu-sach-van-hoc`), in its order: see lib/homeSections.ts. */
+  const anchors = useMemo(() => tourAnchors(featured.map((f) => f.shelf)), [featured]);
+
+  /** The fragment of the section on screen (none for a book's page or the cart's). */
+  const anchorOf = useCallback(
+    (s: HomeState): string | null =>
+      s.detail || s.cartView || s.section === "detail" ? null : s.section === "featured" ? (anchors[s.current] ?? null) : HOME_ANCHORS[s.section],
+    [anchors],
+  );
+
+  /**
+   * The page put at section `name` (a fragment) at once, the scene as if the reader had scrolled there: an address
+   * naming it, opened or changed to. False for a name that isn't one of the home page's sections.
+   */
+  const placeAt = useCallback(
+    (name: string) => {
+      const g = geo.current;
+      if (!g || !name) return false;
+      const k = anchors.indexOf(name);
+      const after = name === HOME_ANCHORS.catalog ? g.catalogTop : name === HOME_ANCHORS.reviews ? g.reviewsTop : name === HOME_ANCHORS.footer ? g.footerTop : NaN;
+      const y = k >= 0 && k < g.settle.length ? g.settle[k] : name === HOME_ANCHORS.shelf ? g.shelfSettle : after - g.nav;
+      if (!Number.isFinite(y)) return false;
+      const a = autoplay.current;
+      a.cancelled = true;
+      a.running = false;
+      a.call?.kill();
+      glide.current.active = false;
+      endClimb();
+      // The intro brings the first section's book in from the one before (`motion.intro`): any other is simply there.
+      if (y > 2) {
+        gsap.killTweensOf(motion, "intro");
+        gsap.set(motion, { intro: 0 });
+      }
+      // The row up at the shelf and after it (rising into place at the shelf itself), down on the tour.
+      const scene = sceneRef.current;
+      const onShelf = y >= g.shelfSettle - 2;
+      if (scene && onShelf && scene.handOff < 1) scene.jumpToShelf(store.get().selected, y < g.shelfSettle + 2);
+      else if (scene && !onShelf && scene.handOff > 0) scene.jumpToTour();
+      scrollNow(y);
+      return true;
+    },
+    [anchors, endClimb, motion, scrollNow, store],
+  );
+
+  // A section the address named stays put while the page before it is still settling (its text as the fonts come,
+  // its pictures, the foot's real height: all after the first placing), until the reader moves the page or it has
+  // kept still a while.
+  const pinned = useRef({ name: "", until: 0, cap: 0 });
+  const pinAt = useCallback(
+    (name: string) => {
+      const now = performance.now();
+      pinned.current = placeAt(name) ? { name, until: now + 2500, cap: now + 10000 } : { name: "", until: 0, cap: 0 };
+    },
+    [placeAt],
+  );
+  useEffect(() => {
+    const unpin = () => {
+      pinned.current.name = "";
+    };
+    const ro = new ResizeObserver(() => {
+      const pin = pinned.current;
+      const now = performance.now();
+      if (!pin.name) return;
+      if (now > pin.until || now > pin.cap) return unpin();
+      measure();
+      placeAt(pin.name);
+      pin.until = now + 2500;
+    });
+    ro.observe(document.body);
+    const input = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+    for (const type of input) window.addEventListener(type, unpin, { capture: true, passive: true });
+    return () => {
+      ro.disconnect();
+      for (const type of input) window.removeEventListener(type, unpin, { capture: true });
+    };
+  }, [measure, placeAt]);
+
+  // Opened at a section (`/#tim-sach`): exactly there (the browser has the page about there already). A book's page or
+  // the cart's keeps to its own place.
+  useEffect(() => {
+    if (!anchorOf(store.get())) return;
+    pinAt(fragmentOf(window.location.hash));
+  }, [anchorOf, pinAt, store]);
+
+  // The address changed to another section (typed in, or back or forward between the page's own entries): there.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.pathname !== "/" || !anchorOf(store.get())) return;
+      pinAt(fragmentOf(window.location.hash));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [anchorOf, pinAt, store]);
+
+  // The section on screen, in the address: replaced as the reader goes (no history entry per section), from their first
+  // move on (a page opened plain stays plain till then).
+  useEffect(() => {
+    let last: string | null = null;
+    let timer = 0;
+    const write = () => {
+      const name = anchorOf(store.get());
+      // (Not while a section the address named is kept in place: see `pinned`.)
+      if (!name || pinned.current.name || window.location.pathname !== "/" || window.location.hash === `#${name}`) return;
+      // Past the router (its state in the entry kept as it is): the router's own update for a history call would cancel
+      // a navigation under way, a link followed while the page still eases on through the sections.
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#${name}`);
+    };
+    const unsubscribe = store.subscribe(() => {
+      const name = anchorOf(store.get());
+      if (name === last) return;
+      const moved = last !== null && name !== null;
+      last = name;
+      if (!moved) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(write, 150);
+    });
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+    };
+  }, [anchorOf, store]);
 
   // A book URL: its page stands under the title strip from the first paint, not wherever the page it was opened
   // from had been scrolled to (the rest of the stream comes in a frame later and keeps it there: see "DOM swaps").
@@ -1461,19 +1671,54 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       }
 
       const current = isShelf ? shown : clamp(Math.round(scrollT), 0, Math.max(0, F - 1));
-      const line = y + g.top * 0.25;
-      const section = line >= g.footerTop ? "footer" : line >= g.reviewsTop ? "reviews" : line >= g.catalogTop ? "catalog" : isShelf ? "shelf" : "featured";
+      // The section whose top has passed under the nav (at the foot of the page, the last one once it is on screen).
+      const line = y + g.nav + 1;
+      const atFoot = !!lenis && y >= lenis.limit - 2 && g.footerTop < y + g.vh;
+      const section =
+        line >= g.footerTop || atFoot ? "footer" : line >= g.reviewsTop ? "reviews" : line >= g.catalogTop ? "catalog" : isShelf ? "shelf" : "featured";
       store.set({ current, section, stageActive: y < g.shelfSettle + 2 });
+
+      // Leaving the shelf upwards (see the climb): held at the shelf while the row comes down, then on up to the tour's
+      // last section.
+      const c = climb.current;
+      if (c.on || c.pending) {
+        if (!scene || !lenis || state.detail || state.cartView || state.reading || state.lookInside !== null || document.documentElement.dataset.scrollbarDrag) {
+          endClimb();
+        } else if (c.pending) {
+          if (Math.abs(lenis.targetScroll - g.shelfSettle) > 1) c.pending = false;
+          else if (Math.abs(y - g.shelfSettle) <= 2) startClimb();
+        } else if (!c.gliding) {
+          if (scene.handOff <= 0.002 || performance.now() - c.since > 5000) {
+            c.gliding = true;
+            gl.active = true;
+            const to = g.settle[F - 1];
+            lenis.scrollTo(to, {
+              duration: clamp((0.6 * Math.abs(to - y)) / 1000, 0.3, 0.65),
+              easing: easeInOutCubic,
+              force: true,
+              onComplete: () => {
+                endClimb();
+                gl.active = false;
+              },
+            });
+          }
+        } else if (lenis.isScrolling !== "smooth") {
+          // There, or the reader took over (see the guard).
+          endClimb();
+          gl.active = false;
+        }
+      }
 
       // Back from a detail page: the featured book drops in from above.
       const dropIn = D.drop > 0 ? { index: D.dropIndex, amount: D.drop } : null;
-      // Where the scroll is heading too: the hand-off to the shelf (and back) sets off as soon as the page does.
-      const aim = tFromScroll(lenis ? lenis.targetScroll : y) + motion.intro;
+      // Where the scroll is heading too: the hand-off to the shelf (and back) sets off as soon as the page does. On the
+      // climb, the tour's last section: the page waits at the shelf, then goes there.
+      const aim = c.on ? F - 1 : tFromScroll(lenis ? lenis.targetScroll : y) + motion.intro;
       if (scene && (y < g.stageEnd || cart)) scene.render({ t: scrollT + motion.intro, aim, speed: motion.speed, dt, dropIn, cart });
     };
     gsap.ticker.add(tick);
     return () => gsap.ticker.remove(tick);
-  }, [F, beginOpening, books, detailRefs, indexById, lenis, motion, neighbours, readRectFor, returnFor, selectIndex, shapeOpening, shelf, showPills, store, tFromScroll]);
+  }, [F, beginOpening, books, detailRefs, endClimb, indexById, lenis, motion, neighbours, readRectFor, returnFor, selectIndex, shapeOpening, shelf, showPills, startClimb, store, tFromScroll]);
 
   /* --------------------------- detail pages -------------------------- */
 
@@ -2128,15 +2373,17 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
           paletteRev.current++;
           applyPalette.current();
         };
-        if (book.design.theme) {
-          set(hexToRgb(book.design.theme));
+        // The design's, else the cover's own as the API read it off its picture: nothing to download.
+        const known = book.design.theme ?? book.design.coverColors?.main;
+        if (known) {
+          set(hexToRgb(known));
           continue;
         }
-        // (The scene's own picture of the cover, at its size once it has one, read the same way: the same colour, and
-        // one download.)
+        // A cover the API has no colours for yet. (The scene's own picture of the cover, at its size once it has one,
+        // read the same way: the same colour, and one download.)
         const read = (img: Picture) => {
           try {
-            set(coverColour(scanCover(img), 0, 1));
+            set(coverColours(scanCover(img)).main);
           } finally {
             freePicture(img);
           }
@@ -2630,7 +2877,25 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
         }
         return;
       }
+      // The row coming down on the shelf (see the climb): further up waits for it; down again brings it back up.
+      const c = climb.current;
+      if (c.on && !c.gliding) {
+        if (e.key === "ArrowUp" || e.key === "PageUp") {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "End" || (e.key === " " && !e.shiftKey)) endClimb();
+      }
       if (st.phase !== "shelf") return;
+      // Up from the page at the shelf: as a wheel's step up does (see the climb).
+      if ((e.key === "ArrowUp" || e.key === "PageUp") && !e.altKey && !e.ctrlKey && !e.metaKey && canClimb()) {
+        const g = geo.current;
+        if (g && Math.abs(window.scrollY - g.shelfSettle) <= 2) {
+          e.preventDefault();
+          startClimb();
+          return;
+        }
+      }
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         const dir = e.key === "ArrowRight" ? 1 : -1;
@@ -2680,7 +2945,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
       document.documentElement.style.cursor = "";
       document.documentElement.style.userSelect = "";
     };
-  }, [queueStep, selectIndex, shelf, showPills, store]);
+  }, [canClimb, endClimb, queueStep, selectIndex, shelf, showPills, startClimb, store]);
 
   /* ----------------------------- render ----------------------------- */
 
@@ -2808,11 +3073,11 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
               ref={(el) => {
                 if (el) panelRefs.current[j] = el;
               }}
-              className="relative mx-2 mb-3 overflow-hidden rounded-[10px] bg-ink/5 md:mx-4 md:mb-4"
-              style={{
-                height: "calc(100svh - var(--stage-top) - 30px)",
-                ...(j === 0 ? { opacity: 0, visibility: "hidden" as const } : null),
-              }}
+              // The first artwork is the page's first picture: it fades in with the first paint, not with the scene
+              // (whose book lands on it later). Only then: shown again after a book's page, it is simply there.
+              id={anchors[j]}
+              className={"relative mx-2 mb-3 overflow-hidden rounded-[10px] bg-ink/5 md:mx-4 md:mb-4" + (j === 0 && !sceneReady ? " tour-first" : "")}
+              style={{ height: "calc(100svh - var(--stage-top) - 30px)", scrollMarginTop: "var(--stage-top)" }}
             >
               <Image
                 src={f.backdrop.src}
@@ -2839,7 +3104,7 @@ export function Stage({ data, pathname }: { data: HomeData; pathname: string }) 
             </figure>
           );
         })}
-        <div aria-hidden style={{ height: "calc(100svh - var(--stage-top))" }} />
+        <div id={HOME_ANCHORS.shelf} aria-hidden style={{ height: "calc(100svh - var(--stage-top))", scrollMarginTop: "var(--stage-top)" }} />
         </div>
         {streamOn && (
           <div ref={streamRef} hidden={!detail}>

@@ -164,7 +164,7 @@ export interface BookOfferDto {
 /**
  * `GET /store/books/designs`, `GET /store/books/{id}/design`: the book as printed, which
  * the 3D book is drawn from. Its front cover is the summary's `cover`. Every
- * colour may be null: the site then works it out from the cover picture.
+ * colour may be null: the site then takes it from the cover (`coverColors`).
  */
 export interface BookDesignDto {
   bookId: number;
@@ -192,6 +192,15 @@ export interface BookDesignDto {
   pageEdges: Hex | null;
   /** The page colour for the "Màu sách" theme. */
   theme: Hex | null;
+  /**
+   * The front cover's own colours, read off its picture once: `edge` along
+   * its spine side, which the case takes when `case` is null, and `main`,
+   * what fills most of it, which the endpapers and the theme take when they
+   * are null (and a typeset back cover always). Null for a cover not read
+   * yet: the site then reads them off the picture itself, in the browser,
+   * where they vary a little with the picture's encoding.
+   */
+  coverColors: { edge: Hex; main: Hex } | null;
   /** The picture beside the book on its page (and behind it on the home page's tour); null for a plain panel. */
   backdrop: ImageAsset | null;
 }

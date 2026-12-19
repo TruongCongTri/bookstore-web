@@ -661,6 +661,7 @@ export function normalizeProduct(p: RawProduct): Book {
     gallery,
     samplePages: pickSamplePages(p.description),
     design: {},
+    coverColors: null,
     links: [],
   };
 }

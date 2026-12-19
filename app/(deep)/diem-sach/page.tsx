@@ -54,7 +54,7 @@ export default async function BlogPage() {
         <section className="deep-hero shelf-pad" aria-labelledby="deep-title">
           <div className="coral-corner coral-corner--deep" aria-hidden>
             <div>
-              <CoralMark grow="now" sway />
+              <CoralMark grow="now" whole sway />
             </div>
           </div>
           <p className="t-label text-[11px]">

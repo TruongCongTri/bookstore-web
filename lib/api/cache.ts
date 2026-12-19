@@ -6,7 +6,8 @@
  * The profiles are in next.config.ts (`cacheLife`): `stale` is how long a
  * browser may reuse a page without asking, `revalidate` how often the server
  * refreshes in the background, `expire` how long a stale copy may still be
- * served if the backend is down.
+ * served: to a page's first reader in a while, who would otherwise wait for
+ * it to be rendered, and while the backend is down.
  */
 
 export const PROFILES = {

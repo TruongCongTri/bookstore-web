@@ -180,7 +180,7 @@ function PanelArt({ backdrop, label, lead = false, motif }: { backdrop: RemoteIm
         <>
           <div className="absolute inset-0 bg-ink/[0.06]" />
           <div className="panel-motif" aria-hidden>
-            <MotifMark motif={motif} grow sway />
+            <MotifMark motif={motif} grow whole sway />
           </div>
         </>
       )}
@@ -342,7 +342,7 @@ const DetailArticle = memo(function DetailArticle({
           {/* Full width: quotations, then the colophon, with the book's creature running off the corner as on an endpaper. */}
           <div className="detail-wide px-2 md:px-4">
             <div className="detail-motif" aria-hidden>
-              <MotifMark motif={motif} grow />
+              <MotifMark motif={motif} grow whole />
             </div>
             <Suspense fallback={null}>
               <WithDetail book={book} seeded={seeded}>

@@ -7,6 +7,7 @@ import { isFiltered, matchBooks, type ShelfFilter } from "@/lib/catalogFilter";
 import gsap from "gsap";
 import { useSiteData } from "@/components/providers/SiteData";
 import { copy } from "@/lib/copy";
+import { HOME_ANCHORS } from "@/lib/homeSections";
 import { upper } from "@/lib/format";
 import { shelfBySlug } from "@/lib/sanho/shelves";
 import type { Book, FeaturedEntry } from "@/lib/sanho/types";
@@ -165,7 +166,7 @@ export function Nav({ books, featured }: { books: Book[]; featured: FeaturedEntr
       style={{ height: "var(--nav-h)" }}
     >
       <a
-        href="#home-reviews"
+        href={`#${HOME_ANCHORS.reviews}`}
         className="sr-only-focusable t-label absolute left-2 top-2 z-10 rounded bg-surface px-3 py-2 text-ink"
       >
         Bỏ qua tủ sách

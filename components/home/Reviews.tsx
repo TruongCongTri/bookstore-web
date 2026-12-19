@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { copy } from "@/lib/copy";
 import { formatDate, upper } from "@/lib/format";
+import { HOME_ANCHORS } from "@/lib/homeSections";
 import { planTransition, runTransition } from "@/lib/pageTransition";
 import type { BlogPage, Post } from "@/lib/sanho/types";
 import { BLOG_PATH } from "@/lib/site";
@@ -203,12 +204,12 @@ export function Reviews({ posts, blog }: { posts: Post[]; blog: BlogPage | null 
     }
   };
 
-  if (!count) return <section id="home-reviews" />;
+  if (!count) return <section id={HOME_ANCHORS.reviews} />;
 
   return (
     <section
       ref={sectionRef}
-      id="home-reviews"
+      id={HOME_ANCHORS.reviews}
       aria-labelledby="home-reviews-title"
       data-tone="night"
       className="relative z-20 overflow-hidden bg-night px-2 pb-16 pt-[13px] text-on-night md:px-4"
@@ -216,7 +217,7 @@ export function Reviews({ posts, blog }: { posts: Post[]; blog: BlogPage | null 
       {/* Deeper down the reef: a pale coral in the dark water, off the lower left. */}
       <div className="coral-corner coral-corner--reviews" aria-hidden>
         <div>
-          <CoralMark grow sway />
+          <CoralMark grow whole sway />
         </div>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-on-night/35 pt-[9px]">

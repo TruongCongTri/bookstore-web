@@ -79,6 +79,7 @@ export function designOf(b: ProductRecord): BookDesignDto {
     endpaper: d.endpaper ? { color: d.endpaper.color, coral: d.endpaper.logo === null ? "none" : (d.endpaper.logo ?? null) } : null,
     pageEdges: d.pageEdges ?? null,
     theme: d.theme ?? null,
+    coverColors: b.coverColors,
     backdrop: backdropOf(b),
   };
 }

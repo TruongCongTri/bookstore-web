@@ -90,14 +90,22 @@ function forced(): QualityTier | null {
   }
 }
 
-/** What the GPU calls itself (unmasked where the browser allows). */
+let gpu: string | undefined;
+
+/**
+ * What the GPU calls itself (unmasked where the browser allows). Asked once a page: the answer comes from the GPU's
+ * process, which the page waits on — and that process is at its busiest as a scene is made (a shelf scrolled to: a
+ * fifth of a second of the page's time, each).
+ */
 function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  if (gpu !== undefined) return gpu;
   try {
     const info = gl.getExtension("WEBGL_debug_renderer_info");
-    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+    gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
   } catch {
-    return "";
+    gpu = "";
   }
+  return gpu;
 }
 
 let cpuSpeed: number | undefined;
@@ -170,6 +178,13 @@ export function guessQuality(): Quality {
   const { score, coarse } = deviceScore();
   return build(forced() ?? tierOf(score + 1 - cpuPenalty()), coarse);
 }
+
+/**
+ * A weak device, as far as is known: the verdict of a scene on the page (its tier, which it keeps on <html> as
+ * `data-perf`), else the first guess. For what would rather not add to the page's own thread's work there: a
+ * page's crossing (lib/pageTransition.ts), a large mark's growth (MotifMark's `whole`).
+ */
+export const weakDevice = () => (document.documentElement.dataset.perf ?? guessQuality().tier) === "low";
 
 /**
  * The tier once the GPU can be asked its name: a known-weak GPU (integrated

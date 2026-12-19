@@ -22,16 +22,37 @@ const OPTIMIZER_WIDTHS = [256, 384, 640, 750, 828, 1080, 1200, 1920];
 
 /**
  * A store image as the scene needs it: through Next's image optimizer,
- * resized to about `width` px and re-encoded as WebP — the store's PNG
- * mockups shrink from up to megabytes to tens of kilobytes, so they download
- * and decode far quicker and take less memory on the way. Same-origin, so it
- * reads back from a canvas without CORS. Only the API's pictures (the
- * sources next.config allows); anything else is used as it is.
+ * resized to about `width` px and re-encoded as AVIF or WebP (see
+ * `loadImage`: the optimizer goes by what the request says it accepts) — the
+ * store's PNG mockups shrink from up to megabytes to a few kilobytes, so they
+ * download and decode far quicker and take less memory on the way.
+ * Same-origin, so it reads back from a canvas without CORS. Only the API's
+ * pictures (the sources next.config allows); anything else is used as it is.
  */
 export function sized(url: string, width: number) {
   if (!SOURCES.some((s) => url.startsWith(s))) return url;
   const w = OPTIMIZER_WIDTHS.find((s) => s >= width) ?? OPTIMIZER_WIDTHS[OPTIMIZER_WIDTHS.length - 1];
   return `/_next/image?url=${encodeURIComponent(url)}&w=${w}&q=75`;
+}
+
+/** The smallest AVIF there is (2 × 2 px): a browser that decodes it takes AVIF. */
+const AVIF_PROBE =
+  "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=";
+
+let accepts: Promise<string> | null = null;
+
+/**
+ * What a `fetch` for a picture says it accepts, as an <img> would. A script's request says "anything" unless told,
+ * and the optimizer then answers in the picture's own format: a PNG five times the size of the WebP an <img> gets.
+ */
+function imageAccept(): Promise<string> {
+  accepts ??= new Promise<boolean>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img.width > 0);
+    img.onerror = () => resolve(false);
+    img.src = AVIF_PROBE;
+  }).then((avif) => `${avif ? "image/avif," : ""}image/webp,image/apng,image/*,*/*;q=0.8`);
+  return accepts;
 }
 
 /** A decoded picture: a bitmap decoded off the main thread where the browser makes one, else the loaded <img>. */
@@ -55,7 +76,7 @@ export function freePicture(p: Picture) {
 export async function loadImage(url: string, signal?: AbortSignal): Promise<Picture> {
   if (typeof createImageBitmap !== "function") return loadElement(url, signal);
   // (Low, as an <img> of a picture not yet on screen would be: the page's own files come first.)
-  const res = await fetch(url, { signal, priority: "low" });
+  const res = await fetch(url, { signal, priority: "low", headers: { Accept: await imageAccept() } });
   if (!res.ok) throw new Error(`Could not load ${url}`);
   const blob = await res.blob();
   try {
@@ -115,7 +136,7 @@ export interface CoverScan {
   y1: number;
   /** A mockup on a transparent background (flattened onto paper). */
   transparent: boolean;
-  /** The cover at most 64 × 96, as RGBA (see `coverColour`). */
+  /** The cover at most 64 × 96, as RGBA (see `coverColours`). */
   small?: { data: Uint8ClampedArray; w: number; h: number };
 }
 
@@ -234,7 +255,7 @@ export function trimCover(img: Picture, maxSide: number, at: CoverScan = scanCov
  * the colour actually appears on the cover instead of being a muddy average.
  * Read off the scan's copy, which the CPU keeps: never read back from the GPU.
  */
-export function coverColour(at: CoverScan, fromX = 0, toX = 1): RGB {
+function coverColour(at: CoverScan, fromX = 0, toX = 1): RGB {
   if (!at.small) {
     const bw = at.x1 - at.x0 + 1;
     const bh = at.y1 - at.y0 + 1;
@@ -274,6 +295,22 @@ export function coverColour(at: CoverScan, fromX = 0, toX = 1): RGB {
   for (const bin of bins.values()) if (!best || bin.n > best.n) best = bin;
   if (!best) return { r: 200, g: 196, b: 186 };
   return { r: best.r / best.n, g: best.g / best.n, b: best.b / best.n };
+}
+
+/**
+ * The two colours a book takes from its cover where its design names none: `edge`, along the cover's spine side
+ * (its left eighth: the case's), and `main`, what fills most of it (the endpapers', the theme's, a typeset back
+ * cover's).
+ *
+ * Read here, in the browser, only for a cover the API has no colours for (a design's `coverColors`, which
+ * scripts/bake-cover-colours.mjs reads with this same function, once). The fullest of a few coarse bins is tipped by
+ * a re-encoding where two run close: read off the picture as a visitor's browser gets it, 2 covers in 71 gave their
+ * books another colour as AVIF (a slate case came out red), 5 others as WebP, 3 at a weak device's smaller size —
+ * so a book differed from one browser to the next, and the covers had to stay in the store's format (twice the
+ * bytes) to be read at all alike.
+ */
+export function coverColours(at: CoverScan): { edge: RGB; main: RGB } {
+  return { edge: coverColour(at, 0, 0.12), main: coverColour(at, 0, 1) };
 }
 
 /** Relative luminance, 0..1. */

@@ -20,8 +20,12 @@ export function InkReveal({ children, className, lang }: { children: ReactNode; 
       const root = ref.current;
       if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       root.querySelectorAll<HTMLElement>("[data-ink]").forEach((p) => {
-        const words = p.querySelectorAll(".ink-w");
+        const words = p.querySelectorAll<HTMLElement>(".ink-w");
         if (!words.length) return;
+        // The pale start is put on every word first, in one go. A tween then finds its word's start on the word;
+        // left to ask the browser for it, each did so just after the one before had written its own, and the page
+        // was restyled once a word: seventy times as a shelf's page came in, a second and more of a weak phone's time.
+        words.forEach((w) => (w.style.opacity = "0.16"));
         gsap.fromTo(
           words,
           { opacity: 0.16 },

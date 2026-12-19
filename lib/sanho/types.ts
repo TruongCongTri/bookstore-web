@@ -116,6 +116,12 @@ export interface BookDesign {
   };
   /** Page colour for the "Màu sách" theme. Default: the colour that fills most of the front cover. */
   theme?: Hex;
+  /**
+   * The front cover's own colours, where the API has read them off its picture: `edge` along its spine side (the
+   * case's, without `case`) and `main`, what fills most of it (the endpapers' and the theme's, without theirs).
+   * Default: read off the cover in the browser.
+   */
+  coverColors?: { edge: Hex; main: Hex };
 }
 
 export interface Post {

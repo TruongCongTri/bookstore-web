@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { weakDevice } from "@/components/three/quality";
 import { MOTIFS, type MotifId } from "@/lib/motifs";
 
 export interface MotifMarkProps {
@@ -15,6 +16,14 @@ export interface MotifMarkProps {
    */
   grow?: boolean | "now";
   /**
+   * Grow as one picture, uncovered from its centre out, not stroke by stroke:
+   * for a large mark behind a section (a corner's coral, the shelf's reef).
+   * Drawing strokes on repaints the whole mark every frame, most of a frame's
+   * time at that size; this draws it once and changes only what hides it
+   * (see "Growing whole" in globals.css). Not with `redrawOnHover`.
+   */
+  whole?: boolean;
+  /**
    * Draw it again, stroke by stroke, each time the pointer comes onto its
    * link (or the link is focused from the keyboard): the creature is redrawn
    * as you point at its shelf.
@@ -26,13 +35,26 @@ export interface MotifMarkProps {
   label?: string;
 }
 
+/** A whole mark's growth, each time it begins: under way, with a hard edge or a soft one, then over. */
+type Uncover = "hard" | "soft" | "done";
+
 /**
  * One of the reef's creatures (lib/motifs.ts) — the San Hô coral or a
  * shelf's own — drawn in `currentColor`.
  */
-export function MotifMark({ motif, className = "", style, grow = false, redrawOnHover = false, sway = false, label }: MotifMarkProps) {
+export function MotifMark({
+  motif,
+  className = "",
+  style,
+  grow = false,
+  whole = false,
+  redrawOnHover = false,
+  sway = false,
+  label,
+}: MotifMarkProps) {
   const ref = useRef<SVGSVGElement>(null);
   const [grown, setGrown] = useState(false);
+  const [uncover, setUncover] = useState<Uncover | null>(null);
   // Times drawn again: each one gives the strokes new elements, so their drawing starts over.
   const [redraws, setRedraws] = useState(0);
   const watch = grow === true;
@@ -72,13 +94,44 @@ export function MotifMark({ motif, className = "", style, grow = false, redrawOn
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         setGrown(true);
+        // The edge is settled as the growth begins, and kept: changing it would start the growth over.
+        if (whole) setUncover(weakDevice() ? "hard" : "soft");
         io.disconnect();
       },
       { threshold: 0.12 },
     );
     io.observe(el);
-    return () => io.disconnect();
-  }, [watch]);
+    return () => {
+      io.disconnect();
+      // Switched off (a shelf's reef, when the shelf goes): the next time, it grows from nothing again.
+      if (whole) {
+        setGrown(false);
+        setUncover(null);
+      }
+    };
+  }, [watch, whole]);
+
+  // A whole mark, once it has grown, is an ordinary part of the page again (no layer of its own to keep).
+  const uncovering = whole && (grow === "now" ? uncover === null : uncover === "hard" || uncover === "soft");
+  useEffect(() => {
+    if (!uncovering) return;
+    const growth = ref.current?.getAnimations?.().find((a) => (a as CSSAnimation).animationName?.startsWith("mark-uncover"));
+    // No growth to wait for: it has run already (one that grew as the page started), or nothing moves here
+    // (reduced motion).
+    const over: Promise<unknown> = growth?.finished ?? Promise.resolve();
+    let current = true;
+    over.then(
+      () => current && setUncover("done"),
+      // Cut short (the mark switched off, or gone): nothing to do.
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [uncovering]);
+
+  // "off" till it comes into view; then its edge; then nothing, as where it cannot be watched for at all.
+  const waiting = uncover ?? (grown ? undefined : "off");
 
   const shape = MOTIFS[motif];
   return (
@@ -88,7 +141,8 @@ export function MotifMark({ motif, className = "", style, grow = false, redrawOn
       className={`motif-mark ${className}`}
       style={style}
       data-motif={motif}
-      data-grow={redraws > 0 ? "again" : grow === "now" ? "on" : grow ? (grown ? "on" : "off") : undefined}
+      data-grow={whole ? undefined : redraws > 0 ? "again" : grow === "now" ? "on" : grow ? (grown ? "on" : "off") : undefined}
+      data-whole={whole && grow && uncover !== "done" ? (grow === "now" ? "hard" : waiting) : undefined}
       data-sway={sway ? "" : undefined}
       role={label ? "img" : undefined}
       aria-label={label}
@@ -101,7 +155,7 @@ export function MotifMark({ motif, className = "", style, grow = false, redrawOn
     >
       <g className="motif-body">
         {shape.strokes.map((s, i) => (
-          <path key={`${redraws}-${i}`} d={s.d} pathLength={1} style={{ "--d": `${s.at}s` } as CSSProperties} />
+          <path key={`${redraws}-${i}`} d={s.d} pathLength={1} style={whole ? undefined : ({ "--d": `${s.at}s` } as CSSProperties)} />
         ))}
         {shape.dots.map((d, i) => (
           <circle
@@ -111,7 +165,7 @@ export function MotifMark({ motif, className = "", style, grow = false, redrawOn
             r={d.r}
             fill="currentColor"
             stroke="none"
-            style={{ "--d": `${d.at}s` } as CSSProperties}
+            style={whole ? undefined : ({ "--d": `${d.at}s` } as CSSProperties)}
           />
         ))}
       </g>

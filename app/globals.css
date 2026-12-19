@@ -1480,7 +1480,7 @@ html.lenis body {
   }
 }
 /* The card the books stack on is San Hô's endpaper (`.endpaper`, as the footer is): its coral runs off the bottom
-   right corner, drawn afresh each time the cart opens. */
+   right corner, growing afresh each time the cart opens. */
 .cart-coral {
   position: absolute;
   right: 0;
@@ -2485,9 +2485,11 @@ html[data-perf="low"] .backdrop-img {
     transform: none;
   }
 }
-/* Swaying, as in a current: the whole mark rocks a few degrees, slowly (on the <svg>, so it is composited). */
+/* Swaying, as in a current: the whole mark rocks a few degrees, slowly (on the <svg>, so it is composited). In a
+   variable, so that a mark growing whole (below) can run both. */
 .motif-mark[data-sway] {
-  animation: coral-sway 18s ease-in-out infinite alternate;
+  --sway: coral-sway 18s ease-in-out infinite alternate;
+  animation: var(--sway);
   will-change: transform;
 }
 @keyframes coral-sway {
@@ -2499,8 +2501,53 @@ html[data-perf="low"] .backdrop-img {
   }
 }
 html[data-perf="low"] .motif-mark[data-sway] {
-  animation: none;
+  --sway: none;
   will-change: auto;
+}
+/* Growing whole (MotifMark's `whole`): a large mark behind a section — a corner's coral, the shelf's reef — comes
+   as one picture, uncovered from its centre out (the coral's own order). Drawing its strokes on repaints the whole
+   mark on every frame: about 1.6 s of the GPU's time for one growth of the footer's coral, most of each frame.
+   Here the strokes are drawn once, into a layer of their own (the mark's body, while it grows: afterwards it is an
+   ordinary part of the page again), and only what hides them changes: 0.2–0.3 s.
+   The edge is soft, a mask, where the page's own thread can repaint it each frame; and hard, a clip, which the
+   compositor moves by itself whatever the page is doing, on a weak device and for a mark that grows as the page
+   starts (the page is then at its busiest). MotifMark says which. */
+.motif-mark[data-whole] {
+  --uncover: 2s cubic-bezier(0.3, 0, 0.18, 1) var(--grow-delay, 0s) backwards;
+}
+.motif-mark[data-whole="off"] {
+  visibility: hidden;
+}
+.motif-mark[data-whole="hard"] {
+  animation:
+    mark-uncover-hard var(--uncover),
+    var(--sway, none);
+}
+.motif-mark[data-whole="soft"] {
+  animation:
+    mark-uncover-soft var(--uncover),
+    var(--sway, none);
+}
+.motif-mark:is([data-whole="hard"], [data-whole="soft"]) .motif-body {
+  will-change: transform;
+}
+/* (The coral's tips are 49.4% of the box from its centre, the other creatures' nearer.) */
+@keyframes mark-uncover-hard {
+  from {
+    clip-path: circle(0% at 50% 50%);
+  }
+  to {
+    clip-path: circle(50% at 50% 50%);
+  }
+}
+/* A disc that thins out over the last fifth of its radius: at 125% of the box its solid part reaches the tips. */
+@keyframes mark-uncover-soft {
+  from {
+    mask: radial-gradient(circle closest-side, #000 80%, transparent) center / 0% 0% no-repeat;
+  }
+  to {
+    mask: radial-gradient(circle closest-side, #000 80%, transparent) center / 125% 125% no-repeat;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .motif-mark[data-grow] path {
@@ -2512,7 +2559,11 @@ html[data-perf="low"] .motif-mark[data-sway] {
     opacity: 1;
   }
   .motif-mark[data-sway] {
+    --sway: none;
+  }
+  .motif-mark[data-whole] {
     animation: none;
+    visibility: visible;
   }
 }
 
@@ -2617,13 +2668,36 @@ html[data-perf="low"] .motif-mark[data-sway] {
 .stage-loader p {
   color: var(--ink-soft);
 }
+/* The home stage's waits over the first artwork, which is there before the books: on a plate of the page's surface,
+   as the labels over artwork are (not frosted: the page is at its busiest). */
+.stage-loader-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 26px 26px 18px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  box-shadow: 0 10px 28px -16px rgb(0 0 0 / 0.4);
+}
+/* The tour's first artwork, the page's first picture: in with the first paint (the 3D scene comes seconds later on a
+   slow device, and its book then lands on it). */
+.tour-first {
+  animation: tour-first-in 0.8s ease-out backwards;
+}
+@keyframes tour-first-in {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes coral-breathe {
   to {
     transform: rotate(12deg) scale(1.06);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage-loader .motif-mark {
+  .stage-loader .motif-mark,
+  .tour-first {
     animation: none;
   }
 }
@@ -2658,9 +2732,16 @@ html[data-perf="low"] .motif-mark[data-sway] {
 }
 /* The page's foot (on a book's page, under every book's page): skipped until it comes near, or each change of the
    page's colours restyled it (~450 elements), on every frame of a blend between two books. */
-#home-footer {
+#chan-trang {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 1000px;
+}
+/* The home page's sections as its address names them (lib/homeSections.ts): the browser lands one's top under the
+   nav, where the page's own script puts it (Stage; the tour's and the shelf's sections land under the title strip). */
+#tim-sach,
+#diem-sach,
+#chan-trang {
+  scroll-margin-top: var(--nav-h);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4842,7 +4923,7 @@ html[data-vt="reel"]::view-transition-new(root) {
   }
 }
 
-/* Reduced motion: the pages crossfade, nothing else moves. */
+/* Reduced motion, or a weak device: the pages crossfade, nothing else moves. */
 html[data-vt="fade"]::view-transition-old(root),
 html[data-vt="fade"]::view-transition-new(root) {
   animation-duration: var(--vt-d);

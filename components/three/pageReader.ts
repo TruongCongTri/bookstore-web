@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { drawLeafEdges } from "./canvasTextures";
+import type { CanvasUploads } from "./canvasUpload";
 import { freePicture, loadImage, sized } from "./imageTools";
 import { paintPage, PAPER, type ReaderFace } from "./readerPages";
 
@@ -184,6 +185,8 @@ export class PageReader {
   spread = 0;
   /** Page textures' width in px (the device's tier sets it). */
   pageWidth = 1024;
+  /** The scene's way of making a canvas a texture, once it has a renderer (see canvasUpload.ts). */
+  uploads: CanvasUploads | null = null;
   private turn: Turn | null = null;
   private queue: Array<1 | -1> = [];
   /** The pointer over a page that turns: where on it, and whether pressed (its edge lifts there). */
@@ -692,6 +695,7 @@ export class PageReader {
   }
 
   private makeTexture(canvas: HTMLCanvasElement) {
+    if (this.uploads) return this.uploads.make(canvas, 8);
     const t = new THREE.CanvasTexture(canvas);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
@@ -726,11 +730,15 @@ export class PageReader {
           .then((img) => {
             try {
               if (this.textures.get(i) !== mine) return;
-              mine.image = paintPage(face, w, h, recto, img);
+              const page = paintPage(face, w, h, recto, img);
+              if (this.uploads) this.uploads.repaint(mine, page);
+              else {
+                mine.image = page;
+                mine.needsUpdate = true;
+              }
             } finally {
               freePicture(img);
             }
-            mine.needsUpdate = true;
             this.version++;
             this.requestDraw();
           })

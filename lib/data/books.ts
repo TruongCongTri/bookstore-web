@@ -88,6 +88,9 @@ function designFrom(d: BookDesignDto | undefined): BookDesign {
   }
   if (hex(d.pageEdges)) design.pageEdges = hex(d.pageEdges);
   if (hex(d.theme)) design.theme = hex(d.theme);
+  const edge = hex(d.coverColors?.edge);
+  const main = hex(d.coverColors?.main);
+  if (edge && main) design.coverColors = { edge, main };
   const art = { ...(d.spine ? { spine: d.spine } : {}), ...(d.back?.kind === "art" ? { back: d.back.image.src } : {}) };
   if (art.spine || art.back) design.art = art;
   return design;

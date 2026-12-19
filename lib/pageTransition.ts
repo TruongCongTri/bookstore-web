@@ -19,8 +19,9 @@
  *    page's picture, the title into its headline, the rest slides off like
  *    film). Back to the list: the picture shrinks into its frame. One review
  *    to the next: the reel advances.
- *  - Anything else: a quiet fade with a small rise. Reduced motion: a plain
- *    crossfade. Without view transitions: the page just changes.
+ *  - Anything else: a quiet fade with a small rise. Reduced motion, or a
+ *    weak device: a plain crossfade. Without view transitions: the page just
+ *    changes.
  *
  * How: a link (components/transitions/PageLink.tsx) hands its navigation
  * here. We start a view transition whose update is the router's push and
@@ -31,6 +32,7 @@
  * and let it run. The page's own animations are in globals.css ("Page
  * transitions"), keyed on `html[data-vt]`; the overlays' are played here.
  */
+import { weakDevice } from "@/components/three/quality";
 import { MOTIFS, type MotifId } from "./motifs";
 import { allShelves, type ShelfSlug } from "./sanho/shelves";
 
@@ -257,7 +259,12 @@ export function planTransition(href: string, from: TransitionFrom = {}): Transit
   const index = (slug: string | null) => allShelves().findIndex((s) => s.slug === slug);
 
   let mode: TransitionMode;
-  if (reducedMotion()) mode = "fade";
+  // A weak device (quality.ts) crosses as reduced motion does, by a plain crossfade: the masks, floods and
+  // travelling creatures are more than it draws smoothly, and they play while it is busiest, making the new page.
+  // (It is still a view transition: the page left stands still meanwhile, which leaves the device to the new one.
+  // Changing page without one was tried: the old page's own frames then took the time, and the new page came later,
+  // several times later on some runs.)
+  if (reducedMotion() || weakDevice()) mode = "fade";
   else if (there.kind === "reef") mode = here.kind === "shelf" ? "shelf-return" : "to-reef";
   else if (there.kind === "shelf") mode = here.kind === "shelf" && link?.closest(".legal-tabs") ? "along" : "to-shelf";
   else if (there.kind === "deep") mode = here.kind === "review" ? "from-review" : "dive";

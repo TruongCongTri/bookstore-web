@@ -65,6 +65,8 @@ export interface ProductRecord {
   gallery: ImageAsset[];
   samplePages: ImageAsset[];
   design: DesignRecord;
+  /** The colours read off its cover (seeds/coverColours.ts); null for a cover not read yet. */
+  coverColors: { edge: Hex; main: Hex } | null;
   links: BookLink[];
 }
 

@@ -152,7 +152,7 @@ export default function HomeExperience({ data, year, children }: { data: HomeDat
 
   return (
     <HomeContext value={ctx}>
-      <SmoothScroll fromTop={!ctx.store.get().detail}>
+      <SmoothScroll fromTop={!ctx.store.get().detail} anchors={false}>
         <Nav books={data.books} featured={data.featured} />
         <main>
           <Stage data={data} pathname={pathname} />

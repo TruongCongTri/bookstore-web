@@ -62,7 +62,7 @@ export function CartView({
   // The page itself is always there (hidden), so it can fade in; what's on it comes with the first visit.
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
-  // Each time the cart opens, its coral is drawn afresh on the card (as the books drop onto it).
+  // Each time the cart opens, its coral grows afresh on the card (as the books drop onto it).
   const [opens, setOpens] = useState(open ? 1 : 0);
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
@@ -133,7 +133,7 @@ export function CartView({
       <div ref={cardRef} className="cart-card endpaper" aria-hidden>
         {mounted && (
           <div className="cart-coral">
-            <CoralMark key={opens} grow="now" />
+            <CoralMark key={opens} grow whole />
           </div>
         )}
         <p className="t-label absolute left-3 top-3 text-[11px] md:left-4 md:top-4">

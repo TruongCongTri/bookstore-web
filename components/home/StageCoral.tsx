@@ -43,7 +43,7 @@ export function Reef({ on, want }: { on: boolean; want: MotifId }) {
     <div className="stage-reef" data-on={on ? "" : undefined} aria-hidden>
       {seen.map((id) => (
         <div key={id} data-active={id === shown ? "" : undefined}>
-          <MotifMark motif={id} grow={on && id === shown} sway />
+          <MotifMark motif={id} grow={on && id === shown} whole sway />
         </div>
       ))}
     </div>
@@ -53,7 +53,8 @@ export function Reef({ on, want }: { on: boolean; want: MotifId }) {
 /**
  * While the 3D shelf is made ready: the coral grows in the middle of the
  * stage, then fades as the books come (and leaves the page). Not over a book's
- * page or the cart, which have their own text there.
+ * page or the cart, which have their own text there. On a plate of the page's
+ * surface: the first artwork is already there under it.
  */
 export function StageLoader() {
   const done = useHome((s) => s.sceneReady || s.detail || s.cartView);
@@ -69,8 +70,10 @@ export function StageLoader() {
         if (done && e.target === e.currentTarget) setGone(true);
       }}
     >
-      <CoralMark grow="now" />
-      <p className="t-label text-[11px]">[ {upper(copy.stageLoading)} ]</p>
+      <div className="stage-loader-plate">
+        <CoralMark grow="now" />
+        <p className="t-label text-[11px]">[ {upper(copy.stageLoading)} ]</p>
+      </div>
     </div>
   );
 }
