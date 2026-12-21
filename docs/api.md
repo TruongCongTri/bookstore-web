@@ -334,11 +334,14 @@ These are the places where the web departs from `bookstore-api/docs/guide.md` or
 1. **Ids.** The guide gives tables UUIDv7 keys, and the web uses integer ids. If `/store/*` exposes UUIDs, the
    web's change is small: the id type, the detail route's id check, and a one-off migration of carts saved in
    browsers. A public integer or slug id would avoid it.
+   **Decided on 2026-12-21:** the integer ids stay public, because browsers' carts hold them, and the tables keep
+   UUIDv7 keys inside.
 2. **Price and stock.** The guide streams them live and never caches them. The web caches offers for at most 5
    minutes (1 minute in browsers), and expires them at once on `offers` or `edition:{id}`. The 3D shelf, the
    filters and the cart are all built from prices when a page renders, and orders are priced again where they are
    placed. Live prices need either a per-request offers call (with no cache, and the load that brings) or a
    streamed price layer on top of the cached pages. Which do you want?
+   **Decided on 2026-12-21:** keep the cache. Orders are still priced again where they are placed.
 3. **The signature scheme.** We proposed `X-Signature: sha256=<hex>` over the raw body. If the outbox's
    signer uses another header or a timestamped format (`t=…,v1=…`), send us its spec and the web will match it.
 4. **OpenAPI.** Where will the spec be published? Once it is, the web generates its types from it in CI
@@ -347,6 +350,7 @@ These are the places where the web departs from `bookstore-api/docs/guide.md` or
    don't, the change on the web is two lines in `lib/api/http.ts`.
 6. **Works and editions.** The web shows one book per edition. If a work has a paperback and a hardcover, should
    the web show two books or one book with two formats? The second needs a `formats` list on the summary.
+   **Decided on 2026-12-21:** one book per edition, so two books.
 7. **Pictures.** Which host serves them, and does it resize? With a resizing CDN, the web can use an image loader
    and `sm` and `lg` can go.
 8. **Cover colours.** Who fills `coverColors` when a cover is set or replaced? The web has the reading
